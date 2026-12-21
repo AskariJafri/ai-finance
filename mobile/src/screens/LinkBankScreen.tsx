@@ -1,11 +1,10 @@
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
 import {
-  StyleSheet,
   View,
 } from "react-native";
 import { Text } from "../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Screen } from "../ui/Screen";
 import {
   LinkLogLevel,
   create,
@@ -16,7 +15,6 @@ import {
 
 import { useCreateLinkToken, useExchangePublicToken } from "../api/hooks";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
 import { alert } from "../lib/alert";
 import { useTheme } from "../theme";
 
@@ -96,37 +94,20 @@ export function LinkBankScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <View style={styles.container}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Connect a bank</Text>
-        <Card>
-          <Text style={{ color: theme.colors.text, fontSize: 15, lineHeight: 22 }}>
-            You'll be handed off to Plaid to sign in to your bank securely. We never see or store
-            your bank credentials — only an encrypted access token.
-          </Text>
-          <Text style={{ color: theme.colors.textMuted, marginTop: 12, fontSize: 13 }}>
-            Sandbox test login: username “user_good”, password “pass_good”.
-          </Text>
-        </Card>
-
-        <Button
-          title="Continue with Plaid"
-          onPress={onConnect}
-          loading={busy || linkToken.isPending || exchange.isPending}
-          style={{ marginTop: 20 }}
-        />
-        <Button
-          title="Cancel"
-          variant="secondary"
-          onPress={() => navigation.goBack()}
-          style={{ marginTop: 12 }}
-        />
+    <Screen title="Connect a bank">
+      <View style={{ paddingHorizontal: 20, gap: 16, paddingTop: 8 }}>
+        <Text style={{ lineHeight: 23 }}>
+          Plaid opens next so you can sign in to your bank. This app never sees your bank password; it only keeps an
+          encrypted token that lets it read transactions.
+        </Text>
+        <Text variant="label" tone="muted">
+          Testing in sandbox? Sign in with user_good and pass_good.
+        </Text>
+        <View style={{ gap: 10, marginTop: 8 }}>
+          <Button title="Continue to Plaid" onPress={onConnect} loading={busy || linkToken.isPending || exchange.isPending} />
+          <Button title="Not now" variant="secondary" onPress={() => navigation.goBack()} />
+        </View>
       </View>
-    </SafeAreaView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, gap: 4 },
-  h1: { fontSize: 26, fontWeight: "800", marginBottom: 16 },
-});

@@ -1,46 +1,35 @@
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text, TextInput } from "../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
 
 import { useLogin, useRegister } from "../api/hooks";
-import { Button } from "../components/Button";
-import { alert } from "../lib/alert";
 import { useAppConfig } from "../stores/appConfig";
 import { useTheme } from "../theme";
+import { Button, Text, TextInput } from "../ui";
 
 type FormValues = { email: string; password: string; full_name?: string };
 
 export function AuthScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<"login" | "register">("login");
   const login = useLogin();
   const register = useRegister();
   const pending = login.isPending || register.isPending;
-  const errorMsg =
-    (login.error as Error | null)?.message || (register.error as Error | null)?.message;
+  const failed = mode === "login" ? login.isError : register.isError;
 
-  // Server URL is configurable here (pre-login) so the app can be pointed at any
-  // backend — LAN IP, tunnel, deployed — without a rebuild. Mirrors Settings.
+  // Server URL is configurable before sign-in so the installed app can point
+  // at any backend without a rebuild. Mirrors Settings.
   const baseUrl = useAppConfig((s) => s.baseUrl);
   const setBaseUrl = useAppConfig((s) => s.setBaseUrl);
   const [showServer, setShowServer] = useState(false);
   const [serverDraft, setServerDraft] = useState(baseUrl);
+  const [serverSaved, setServerSaved] = useState(false);
   useEffect(() => setServerDraft(baseUrl), [baseUrl]);
 
-  const onSaveServer = async () => {
-    await setBaseUrl(serverDraft);
-    alert("Saved", "Server URL updated.");
-  };
-
-  const { control, handleSubmit } = useForm<FormValues>({
+  const { control, handleSubmit, formState } = useForm<FormValues>({
     defaultValues: { email: "", password: "", full_name: "" },
   });
 
@@ -56,145 +45,154 @@ export function AuthScreen() {
     }
   };
 
+  const field = {
+    minHeight: 50,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: 14,
+    fontSize: 16,
+  } as const;
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.brand, { color: theme.colors.primary }]}>AI Finance</Text>
-          <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>
-            {mode === "login" ? "Welcome back." : "Create your account."}
-          </Text>
+    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+      <StatusBar style="light" />
+      <View style={{ backgroundColor: theme.colors.field, paddingTop: insets.top + 48, paddingBottom: 32, paddingHorizontal: 24 }}>
+        <Text variant="title" style={{ color: theme.colors.fieldText }} accessibilityRole="header">
+          AI Finance
+        </Text>
+        <Text style={{ color: theme.colors.fieldBody, marginTop: 6 }}>
+          Your budget and your portfolio, in one calm place.
+        </Text>
+      </View>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: insets.bottom + 24, gap: 16 }} keyboardShouldPersistTaps="handled">
+          <Text variant="heading">{mode === "login" ? "Sign in" : "Create your account"}</Text>
 
           {mode === "register" && (
+            <Labelled label="Name (optional)">
+              <Controller
+                control={control}
+                name="full_name"
+                render={({ field: { onChange, value } }) => (
+                  <TextInput value={value} onChangeText={onChange} autoComplete="name" accessibilityLabel="Name" style={field} />
+                )}
+              />
+            </Labelled>
+          )}
+
+          <Labelled label="Email" error={formState.errors.email ? "Enter your email." : undefined}>
             <Controller
               control={control}
-              name="full_name"
+              name="email"
+              rules={{ required: true }}
               render={({ field: { onChange, value } }) => (
                 <TextInput
-                  placeholder="Full name (optional)"
-                  placeholderTextColor={theme.colors.textMuted}
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  keyboardType="email-address"
                   value={value}
                   onChangeText={onChange}
-                  style={fieldStyle(theme)}
+                  accessibilityLabel="Email"
+                  style={field}
                 />
               )}
             />
-          )}
+          </Labelled>
 
-          <Controller
-            control={control}
-            name="email"
-            rules={{ required: true }}
-            render={({ field: { onChange, value } }) => (
-              <TextInput
-                placeholder="Email"
-                placeholderTextColor={theme.colors.textMuted}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                value={value}
-                onChangeText={onChange}
-                style={fieldStyle(theme)}
-              />
-            )}
-          />
+          <Labelled
+            label="Password"
+            hint={mode === "register" ? "At least 8 characters" : undefined}
+            error={formState.errors.password ? "Passwords are at least 8 characters." : undefined}
+          >
+            <Controller
+              control={control}
+              name="password"
+              rules={{ required: true, minLength: 8 }}
+              render={({ field: { onChange, value } }) => (
+                <TextInput
+                  secureTextEntry
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  value={value}
+                  onChangeText={onChange}
+                  onSubmitEditing={handleSubmit(onSubmit)}
+                  accessibilityLabel="Password"
+                  style={field}
+                />
+              )}
+            />
+          </Labelled>
 
-          <Controller
-            control={control}
-            name="password"
-            rules={{ required: true, minLength: 8 }}
-            render={({ field: { onChange, value } }) => (
-              <TextInput
-                placeholder="Password (min 8 chars)"
-                placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                value={value}
-                onChangeText={onChange}
-                style={fieldStyle(theme)}
-              />
-            )}
-          />
-
-          {errorMsg ? (
-            <Text style={[styles.error, { color: theme.colors.danger }]}>
+          {failed ? (
+            <Text tone="danger" accessibilityLiveRegion="polite">
               {mode === "login"
-                ? "Login failed. Check your credentials."
-                : "Could not register. Try a different email."}
+                ? "That email and password don't match. Try again."
+                : "Couldn't create the account. That email may already be registered."}
             </Text>
           ) : null}
 
+          <Button title={mode === "login" ? "Sign in" : "Create account"} onPress={handleSubmit(onSubmit)} loading={pending} />
+
           <Button
-            title={mode === "login" ? "Log in" : "Sign up"}
-            onPress={handleSubmit(onSubmit)}
-            loading={pending}
-            style={{ marginTop: 8 }}
+            title={mode === "login" ? "New here? Create an account" : "Have an account? Sign in"}
+            variant="quiet"
+            onPress={() => setMode(mode === "login" ? "register" : "login")}
           />
 
-          <Text
-            onPress={() => setMode(mode === "login" ? "register" : "login")}
-            style={[styles.switch, { color: theme.colors.primary }]}
-          >
-            {mode === "login"
-              ? "New here? Create an account"
-              : "Already have an account? Log in"}
-          </Text>
-
-          {/* Phone-only, for the same reason as the Settings row: a web build
-              is served by the deployment that already chose its backend. */}
-          {Platform.OS !== "web" && (
-          <Text
-            onPress={() => setShowServer((v) => !v)}
-            style={[styles.serverToggle, { color: theme.colors.textMuted }]}
-          >
-            {showServer ? "Hide server settings" : "Can't connect? Server settings"}
-          </Text>
-          )}
-          {Platform.OS !== "web" && showServer && (
-            <View style={{ marginTop: 8 }}>
-              <TextInput
-                value={serverDraft}
-                onChangeText={setServerDraft}
-                autoCapitalize="none"
-                keyboardType="url"
-                placeholder="http://192.168.x.x:8010/api/v1"
-                placeholderTextColor={theme.colors.textMuted}
-                style={fieldStyle(theme)}
-              />
+          {/* Phone-only: a web build is served by the deployment that already chose its backend. */}
+          {Platform.OS !== "web" ? (
+            <>
               <Button
-                title="Save server URL"
-                variant="secondary"
-                onPress={onSaveServer}
-                style={{ marginTop: 10 }}
+                title={showServer ? "Hide server settings" : "Can't connect? Server settings"}
+                variant="quiet"
+                onPress={() => setShowServer((v) => !v)}
               />
-            </View>
-          )}
+              {showServer ? (
+                <View style={{ gap: 10 }}>
+                  <Labelled label="Server address">
+                    <TextInput
+                      value={serverDraft}
+                      onChangeText={(v) => {
+                        setServerDraft(v);
+                        setServerSaved(false);
+                      }}
+                      autoCapitalize="none"
+                      keyboardType="url"
+                      placeholder="http://192.168.x.x:8010/api/v1"
+                      accessibilityLabel="Server address"
+                      style={field}
+                    />
+                  </Labelled>
+                  <Button
+                    title={serverSaved ? "Saved" : "Save server"}
+                    variant="secondary"
+                    onPress={async () => {
+                      await setBaseUrl(serverDraft);
+                      setServerSaved(true);
+                    }}
+                  />
+                </View>
+              ) : null}
+            </>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
-function fieldStyle(theme: ReturnType<typeof useTheme>) {
-  return {
-    height: 52,
-    borderRadius: theme.radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    color: theme.colors.text,
-    paddingHorizontal: 16,
-    fontSize: 16,
-    marginTop: 12,
-  } as const;
+function Labelled({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text variant="label" style={{ fontWeight: "600" }}>{label}</Text>
+      {children}
+      {error ? (
+        <Text variant="caption" tone="danger">{error}</Text>
+      ) : hint ? (
+        <Text variant="caption" tone="muted">{hint}</Text>
+      ) : null}
+    </View>
+  );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 24, justifyContent: "center", flexGrow: 1 },
-  brand: { fontSize: 34, fontWeight: "800" },
-  subtitle: { fontSize: 16, marginTop: 6, marginBottom: 12 },
-  error: { marginTop: 12, fontSize: 14 },
-  switch: { marginTop: 20, textAlign: "center", fontSize: 15, fontWeight: "600" },
-  serverToggle: { marginTop: 24, textAlign: "center", fontSize: 13 },
-});

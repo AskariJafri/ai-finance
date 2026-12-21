@@ -1,49 +1,29 @@
 import { useNavigation } from "@react-navigation/native";
-import {
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View } from "react-native";
 
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { useTheme } from "../theme";
+import { Screen } from "../ui/Screen";
+import { Text } from "../ui/Text";
 
 /**
  * Web build of the Link Bank screen.
  *
  * `react-native-plaid-link-sdk` is native-only and has no browser build, so on
  * web we can't import it at all (it would crash the whole bundle at load).
- * Metro picks this `.web` file automatically when running in a browser. Bank
- * linking stays a phone-only flow; the rest of the app works here, and the
- * built-in mock bank still populates data on the backend.
+ * Metro picks this `.web` file automatically in a browser. Bank linking stays
+ * a phone-only flow; the rest of the app works here.
  */
 export function LinkBankScreen() {
-  const theme = useTheme();
   const navigation = useNavigation<any>();
-
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: theme.colors.background }]}
-    >
-      <Card style={{ gap: 12 }}>
-        <Text style={[styles.title, { color: theme.colors.text }]}>
-          Bank linking is phone-only
+    <Screen title="Connect a bank">
+      <View style={{ paddingHorizontal: 20, gap: 16, paddingTop: 8 }}>
+        <Text style={{ lineHeight: 23 }}>
+          Connecting a bank uses Plaid's app-only sign-in, so it has to happen on your phone. Everything else works
+          here in the browser.
         </Text>
-        <Text style={{ color: theme.colors.textMuted, lineHeight: 20 }}>
-          Connecting a real bank uses Plaid's native SDK, which only runs in the
-          mobile app. Everything else works here in the browser — and the demo
-          backend's mock bank already seeds accounts and transactions so you can
-          explore Dashboard, Insights, Invest and Ask without linking.
-        </Text>
-        <Button title="Go back" onPress={() => navigation.goBack()} />
-      </Card>
-    </SafeAreaView>
+        <Button title="Go back" variant="secondary" onPress={() => navigation.goBack()} />
+      </View>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: "center", justifyContent: "center", padding: 20 },
-  title: { fontSize: 20, fontWeight: "800" },
-});
