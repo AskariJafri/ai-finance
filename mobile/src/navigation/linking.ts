@@ -11,9 +11,10 @@ import * as Linking from "expo-linking";
  * bookmarked or shared.
  *
  * The nesting mirrors RootNavigator exactly — stack, then tabs, then the
- * Invest stack — because React Navigation resolves a path by walking that same
- * shape. Dashboard and InvestHome take the empty path, making them the index
- * of their level.
+ * Home and Invest stacks — because React Navigation resolves a path by walking
+ * that same shape. Dashboard and InvestHome take the empty path, making them
+ * the index of their level. Insights moved from a tab into the Home stack but
+ * keeps `/insights`, so old bookmarks still land.
  */
 export const linking: LinkingOptions<any> = {
   prefixes: [Linking.createURL("/")],
@@ -21,9 +22,14 @@ export const linking: LinkingOptions<any> = {
     screens: {
       Tabs: {
         screens: {
-          Dashboard: "",
+          Home: {
+            path: "",
+            screens: {
+              Dashboard: "",
+              Insights: "insights",
+            },
+          },
           Transactions: "transactions",
-          Insights: "insights",
           Ask: "ask",
           Invest: {
             path: "invest",

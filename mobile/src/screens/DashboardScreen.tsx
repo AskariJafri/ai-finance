@@ -1,190 +1,279 @@
 import { useNavigation } from "@react-navigation/native";
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View } from "react-native";
 
-import { useDashboard, useSync } from "../api/hooks";
-import { CategorySpend, Transaction } from "../api/types";
-import { BudgetRemainingCard } from "../components/BudgetRemainingCard";
-import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { SpendDonut } from "../components/SpendDonut";
+import {
+  useActionRunStarting,
+  useBudgetRule,
+  useDashboard,
+  useLatestActionRun,
+  useSync,
+} from "../api/hooks";
+import { BudgetRuleReport, Transaction } from "../api/types";
 import { TransactionRow } from "../components/TransactionRow";
 import { useTheme } from "../theme";
+import {
+  EmptyState,
+  ErrorState,
+  HeroFigure,
+  Icon,
+  IconButton,
+  ListRow,
+  Meter,
+  Screen,
+  Section,
+  Skeleton,
+  Text,
+} from "../ui";
 import { formatCurrency, formatPercent } from "../utils/format";
+
+function monthKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+type Pace = {
+  spent: number;
+  budget: number;
+  day: number;
+  daysInMonth: number;
+  monthName: string;
+};
+
+/**
+ * The month's spend budget is needs + wants targets from the 50/30/20 report
+ * (savings is what's left, not something you spend). Null when there's no
+ * income to set targets from.
+ */
+function paceFrom(rule: BudgetRuleReport | undefined): Pace | null {
+  if (!rule || rule.income <= 0) return null;
+  const now = new Date();
+  return {
+    spent: rule.needs.amount + rule.wants.amount,
+    budget: rule.needs.target_amount + rule.wants.target_amount,
+    day: now.getDate(),
+    daysInMonth: new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(),
+    monthName: now.toLocaleDateString("en-CA", { month: "long" }),
+  };
+}
+
+function paceSentence(p: Pace): { lead: string; rest: string } {
+  const left = p.budget - p.spent;
+  const daysLeft = p.daysInMonth - p.day + 1;
+  if (left < 0) {
+    return { lead: "Over budget.", rest: `${formatCurrency(-left)} past this month's spending target.` };
+  }
+  const expected = p.budget * (p.day / p.daysInMonth);
+  const perDay = left / Math.max(1, daysLeft);
+  const tail = `${formatCurrency(left)} left for ${daysLeft} day${daysLeft === 1 ? "" : "s"}, about ${formatCurrency(Math.floor(perDay))} a day.`;
+  return p.spent <= expected
+    ? { lead: "Under pace.", rest: tail }
+    : { lead: "Ahead of pace.", rest: `Spending is running faster than the month. ${tail}` };
+}
+
+type Attention = { key: string; title: string; subtitle: string; onPress: () => void };
 
 export function DashboardScreen() {
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const { data, isLoading, isError, refetch, isRefetching } = useDashboard();
+  const rule = useBudgetRule(monthKey()).data;
   const sync = useSync();
+  const planRun = useLatestActionRun().data;
+  const planStarting = useActionRunStarting();
 
-  const hasData = data && data.recent_transactions.length > 0;
+  const pace = paceFrom(rule);
+  const hasData = !!data && data.recent_transactions.length > 0;
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
-      <View style={styles.header}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Dashboard</Text>
-        <View style={styles.headerActions}>
-          <Pressable onPress={() => sync.mutate()} hitSlop={8}>
-            <Text style={[styles.action, { color: theme.colors.primary }]}>
-              {sync.isPending ? "Syncing…" : "Sync"}
-            </Text>
-          </Pressable>
-          {/* Settings lost its tab to keep the bar at five. Sign out lives
-              inside it, where it already was — this replaces a duplicate. */}
-          <Pressable
-            onPress={() => navigation.navigate("Settings")}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-          >
-            <Text style={{ color: theme.colors.textMuted, fontSize: 20 }}>⚙</Text>
-          </Pressable>
+  const attention: Attention[] = [];
+  if (data && data.uncategorized_count > 0) {
+    const n = data.uncategorized_count;
+    attention.push({
+      key: "uncat",
+      title: `${n} transaction${n === 1 ? " needs" : "s need"} a category`,
+      subtitle: "Categories keep your budget accurate.",
+      onPress: () => navigation.navigate("Transactions", { filter: "uncategorized" }),
+    });
+  }
+  if (rule && rule.income > 0) {
+    for (const [label, stat] of [["Needs", rule.needs], ["Wants", rule.wants]] as const) {
+      if (stat.target_amount > 0 && stat.amount / stat.target_amount >= 0.9) {
+        attention.push({
+          key: label,
+          title: `${label} is at ${formatPercent(stat.amount / stat.target_amount)} of its budget`,
+          subtitle: `${formatCurrency(stat.amount)} of ${formatCurrency(stat.target_amount)} this month`,
+          onPress: () => navigation.navigate("Insights"),
+        });
+      }
+    }
+  }
+  if (planStarting || planRun?.status === "running") {
+    attention.push({
+      key: "plan",
+      title: "Building your investing plan",
+      subtitle: "AI is reviewing your holdings. Tap to follow along.",
+      onPress: () => navigation.navigate("Invest", { screen: "Actions" }),
+    });
+  } else if (planRun?.status === "done" && planRun.result && planRun.result.actions.length > 0) {
+    const n = planRun.result.actions.length;
+    attention.push({
+      key: "plan",
+      title: "Your investing plan is ready",
+      subtitle: `AI suggests ${n} trade${n === 1 ? "" : "s"}. Nothing happens until you approve.`,
+      onPress: () => navigation.navigate("Invest", { screen: "Actions" }),
+    });
+  }
+
+  const hero = (
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginRight: -10 }}>
+        <Text variant="label" style={{ color: theme.colors.fieldMuted }}>
+          {sync.isPending ? "Syncing your banks…" : sync.isError ? "Sync failed. Pull down to retry." : "Net worth"}
+        </Text>
+        <View style={{ flexDirection: "row" }}>
+          <IconButton label="Sync banks" onPress={() => sync.mutate()} disabled={sync.isPending}>
+            <Icon name="refresh" size={20} color={theme.colors.fieldText} />
+          </IconButton>
+          <IconButton label="Settings" onPress={() => navigation.navigate("Settings")}>
+            <Icon name="settings" size={22} color={theme.colors.fieldText} />
+          </IconButton>
         </View>
       </View>
-
       {isLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={theme.colors.primary} />
-        </View>
-      ) : isError ? (
-        <View style={styles.center}>
-          <Text style={{ color: theme.colors.textMuted }}>
-            Could not reach the server. Pull to retry.
-          </Text>
-        </View>
+        <View style={{ height: 50, width: "60%", borderRadius: 10, backgroundColor: "rgba(255,255,255,0.12)", marginTop: 4 }} />
       ) : (
-        <ScrollView
-          contentContainerStyle={{ padding: 16, gap: 14 }}
-          refreshControl={
-            <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={theme.colors.primary} />
-          }
-        >
-          <Card>
-            <Text style={[styles.label, { color: theme.colors.textMuted }]}>Net worth</Text>
-            <Text style={[styles.balance, { color: theme.colors.text }]}>
-              {formatCurrency(data?.total_balance ?? 0)}
-            </Text>
-            <Text style={{ color: theme.colors.textMuted, fontSize: 13, marginTop: 2 }}>
-              {formatCurrency(data?.cash_balance ?? 0)} cash − {formatCurrency(data?.credit_balance ?? 0)} owed
-            </Text>
-            <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 12 }}>
-              {data?.period_label ?? "Last 30 days"}
-            </Text>
-            <View style={styles.statsRow}>
-              <Stat label="Income" value={formatCurrency(data?.period_income ?? 0)} color={theme.colors.positive} />
-              <Stat label="Spending" value={formatCurrency(data?.period_spending ?? 0)} color={theme.colors.negative} />
-              <Stat label="Savings" value={formatPercent(data?.savings_rate ?? 0)} color={theme.colors.text} />
-            </View>
-          </Card>
-
-          <BudgetRemainingCard />
-
-          {!hasData ? (
-            <Card>
-              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                Connect a bank to get started
-              </Text>
-              <Text style={{ color: theme.colors.textMuted, marginVertical: 8 }}>
-                Link an account with Plaid to import and categorize your transactions.
-              </Text>
-              <Button title="Connect a bank" onPress={() => navigation.navigate("LinkBank")} />
-            </Card>
-          ) : (
-            <>
-              <Card>
-                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                  This month's spending
-                </Text>
-                <View style={styles.donutRow}>
-                  <SpendDonut data={data!.spend_by_category} size={140} strokeWidth={22} />
-                  <View style={{ flex: 1, gap: 8 }}>
-                    {data!.spend_by_category.slice(0, 3).map((c: CategorySpend) => (
-                      <View key={c.category} style={styles.legendRow}>
-                        <View
-                          style={[styles.legendDot, { backgroundColor: c.color ?? theme.colors.primary }]}
-                        />
-                        <Text numberOfLines={1} style={[styles.legendLabel, { color: theme.colors.text }]}>
-                          {c.category}
-                        </Text>
-                        <Text style={[styles.legendValue, { color: theme.colors.textMuted }]}>
-                          {formatCurrency(c.amount)}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-                <Pressable onPress={() => navigation.navigate("Insights")} hitSlop={8}>
-                  <Text style={[styles.link, { color: theme.colors.primary }]}>
-                    View full report →
-                  </Text>
-                </Pressable>
-              </Card>
-
-              <Card>
-                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                  Recent transactions
-                </Text>
-                {data!.recent_transactions.slice(0, 5).map((t: Transaction) => (
-                  <TransactionRow
-                    key={t.id}
-                    txn={t}
-                    onPress={() => navigation.navigate("Transactions")}
-                  />
-                ))}
-                <Pressable onPress={() => navigation.navigate("Transactions")} hitSlop={8}>
-                  <Text style={[styles.link, { color: theme.colors.primary }]}>
-                    See all →
-                  </Text>
-                </Pressable>
-              </Card>
-            </>
-          )}
-        </ScrollView>
+        <HeroFigure
+          amount={data?.total_balance ?? 0}
+          color={theme.colors.fieldText}
+          centsColor={theme.colors.fieldMuted}
+        />
       )}
-    </SafeAreaView>
-  );
-}
-
-function Stat({ label, value, color }: { label: string; value: string; color: string }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text style={[styles.label, { color: theme.colors.textMuted }]}>{label}</Text>
-      <Text style={[styles.statValue, { color }]}>{value}</Text>
+      {data ? (
+        <Text style={{ color: theme.colors.fieldBody, marginTop: 8 }}>
+          {formatCurrency(data.cash_balance)} in cash
+          {data.credit_balance > 0 ? `, less ${formatCurrency(data.credit_balance)} owed on cards and loans.` : ", nothing owed."}
+        </Text>
+      ) : null}
     </View>
   );
+
+  return (
+    <Screen
+      hero={hero}
+      onRefresh={() => {
+        refetch();
+      }}
+      refreshing={isRefetching}
+    >
+      {isLoading ? (
+        <Skeleton lines={5} style={{ marginTop: 28 }} />
+      ) : isError ? (
+        <ErrorState onRetry={refetch} />
+      ) : !hasData ? (
+        <EmptyState
+          title="Connect a bank to get started"
+          body="Link an account and your transactions come in on their own, sorted into categories, with a monthly budget built from your income."
+          action="Connect a bank"
+          onAction={() => navigation.navigate("LinkBank")}
+          style={{ marginTop: 8 }}
+        />
+      ) : (
+        <>
+          {pace ? <PaceSection pace={pace} /> : null}
+
+          <View style={{ paddingHorizontal: 20, marginTop: pace ? 16 : 24 }}>
+            <Text variant="label" tone="muted" tabular>
+              {data!.period_label}: in{" "}
+              <Text variant="label" style={{ fontWeight: "700" }} tabular>
+                {formatCurrency(data!.period_income)}
+              </Text>
+              {"  ·  "}out{" "}
+              <Text variant="label" style={{ fontWeight: "700" }} tabular>
+                {formatCurrency(data!.period_spending)}
+              </Text>
+              {"  ·  "}saving{" "}
+              <Text variant="label" style={{ fontWeight: "700" }} tabular>
+                {formatPercent(data!.savings_rate)}
+              </Text>
+            </Text>
+          </View>
+
+          {attention.length > 0 ? (
+            <Section title="Needs attention">
+              {attention.slice(0, 3).map((a, i, arr) => (
+                <ListRow
+                  key={a.key}
+                  title={a.title}
+                  subtitle={a.subtitle}
+                  onPress={a.onPress}
+                  divider={i < arr.length - 1}
+                />
+              ))}
+            </Section>
+          ) : null}
+
+          <Section title="Recent" action="See all" onAction={() => navigation.navigate("Transactions")}>
+            {data!.recent_transactions.slice(0, 5).map((t: Transaction, i, arr) => (
+              <TransactionRow
+                key={t.id}
+                txn={t}
+                onPress={() => navigation.navigate("Transactions")}
+                divider={i < arr.length - 1}
+              />
+            ))}
+          </Section>
+
+          <View style={{ marginTop: 20 }}>
+            <ListRow
+              title={<Text tone="primary" style={{ fontWeight: "600" }}>Monthly report</Text>}
+              subtitle="Spending by category, 50/30/20, AI advice"
+              onPress={() => navigation.navigate("Insights")}
+              divider={false}
+            />
+          </View>
+        </>
+      )}
+    </Screen>
+  );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  headerActions: { flexDirection: "row", gap: 16 },
-  action: { fontSize: 15, fontWeight: "600" },
-  h1: { fontSize: 28, fontWeight: "800" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  label: { fontSize: 13 },
-  balance: { fontSize: 36, fontWeight: "800", marginTop: 4 },
-  statsRow: { flexDirection: "row", marginTop: 16, gap: 12 },
-  statValue: { fontSize: 18, fontWeight: "700", marginTop: 2 },
-  cardTitle: { fontSize: 16, fontWeight: "700" },
-  donutRow: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 12 },
-  legendRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendLabel: { flex: 1, fontSize: 14 },
-  legendValue: { fontSize: 14, fontWeight: "600" },
-  link: { fontSize: 14, fontWeight: "600", marginTop: 12 },
-});
+/**
+ * The signature element: the month as one rule. Fill is spend against the
+ * month's spending target; the tick is today. Fill left of the tick reads
+ * as on track without doing any arithmetic.
+ */
+function PaceSection({ pace }: { pace: Pace }) {
+  const progress = pace.budget > 0 ? pace.spent / pace.budget : 0;
+  const today = pace.day / pace.daysInMonth;
+  const { lead, rest } = paceSentence(pace);
+  const theme = useTheme();
+  return (
+    <Section title={`${pace.monthName} so far`} first>
+      <View style={{ paddingHorizontal: 20 }}>
+        <Text tabular style={{ marginTop: 4 }}>
+          <Text style={{ fontWeight: "700" }} tabular>{formatCurrency(pace.spent)}</Text> spent of{" "}
+          {formatCurrency(pace.budget)}
+        </Text>
+        <View style={{ marginTop: 10 }}>
+          <Meter
+            value={progress}
+            marker={today}
+            color={progress > 1 ? theme.colors.negative : theme.colors.primary}
+            accessibilityLabel={`${formatPercent(progress)} of the month's spending target used, ${formatPercent(today)} of the month gone`}
+          />
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 4 }}>
+          <Text variant="caption" tone="muted">{pace.monthName.slice(0, 3)} 1</Text>
+          <Text variant="caption" tone="muted">
+            Day {pace.day} of {pace.daysInMonth}
+          </Text>
+          <Text variant="caption" tone="muted">
+            {pace.monthName.slice(0, 3)} {pace.daysInMonth}
+          </Text>
+        </View>
+        <Text style={{ marginTop: 12 }}>
+          <Text style={{ fontWeight: "700" }}>{lead}</Text>{" "}
+          <Text tone="muted">{rest}</Text>
+        </Text>
+      </View>
+    </Section>
+  );
+}

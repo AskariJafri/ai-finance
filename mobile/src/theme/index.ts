@@ -45,6 +45,8 @@ export type Theme = {
     field: string;
     fieldText: string;
     fieldMuted: string;
+    /** Body sentences on the field. */
+    fieldBody: string;
     fieldPositive: string;
     fieldNegative: string;
     /** Tab bar and sticky bottom bars. */
@@ -93,6 +95,7 @@ const light: Theme = {
     field: "#143D30",
     fieldText: "#F1EFE6",
     fieldMuted: "#A9C2B6",
+    fieldBody: "#D9E3DC",
     fieldPositive: "#BFE3CD",
     fieldNegative: "#F2B8A8",
     chrome: "#FBFAF7",
@@ -131,6 +134,7 @@ const dark: Theme = {
     field: "#17352B",
     fieldText: "#F1EFE6",
     fieldMuted: "#A9C2B6",
+    fieldBody: "#D9E3DC",
     fieldPositive: "#BFE3CD",
     fieldNegative: "#F2B8A8",
     chrome: "#121917",

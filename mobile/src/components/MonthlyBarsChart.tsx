@@ -10,11 +10,12 @@ import { MonthReport } from "../api/types";
 import { useTheme } from "../theme";
 import { formatCurrency } from "../utils/format";
 
-// Chart series colors, CVD-validated per mode (theme greens/reds are fine for
-// text/stats but the dark-mode pair is too light for chart marks).
+// Two series told apart by lightness as well as hue: income in the accent,
+// spending in a neutral. Red/green would also read as good/bad, and spending
+// isn't a loss.
 const SERIES = {
-  light: { income: "#16A34A", spending: "#DC2626" },
-  dark: { income: "#059669", spending: "#EF4444" },
+  light: { income: "#1E5B45", spending: "#A7ADA6" },
+  dark: { income: "#7FC4A4", spending: "#5B655F" },
 };
 
 const CHART_HEIGHT = 140;
@@ -49,6 +50,9 @@ export function MonthlyBarsChart({
             <Pressable
               key={m.month}
               onPress={() => onSelect(m.month)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={`${monthAbbrev(m.month)}: ${formatCurrency(m.income)} in, ${formatCurrency(m.spending)} out`}
               style={[
                 styles.monthColumn,
                 isSelected && {
@@ -113,7 +117,7 @@ function SelectedValues({
   const m = months.find((x) => x.month === selected);
   if (!m) return null;
   return (
-    <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginLeft: "auto" }}>
+    <Text tabular variant="caption" tone="muted" style={{ marginLeft: "auto" }}>
       {formatCurrency(m.income)} in · {formatCurrency(m.spending)} out
     </Text>
   );
@@ -124,7 +128,7 @@ function LegendItem({ color, label }: { color: string; label: string }) {
   return (
     <View style={styles.legendItem}>
       <View style={[styles.legendDot, { backgroundColor: color }]} />
-      <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{label}</Text>
+      <Text variant="caption" tone="muted">{label}</Text>
     </View>
   );
 }

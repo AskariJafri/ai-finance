@@ -10,7 +10,6 @@ import {
   ActivityIndicator,
   View,
 } from "react-native";
-import { Text } from "../ui/Text";
 
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { AuthScreen } from "../screens/AuthScreen";
@@ -38,23 +37,47 @@ import { WatchlistScreen } from "../screens/invest/WatchlistScreen";
 import { linking } from "./linking";
 import { useAppConfig } from "../stores/appConfig";
 import { useSession } from "../stores/session";
-import { useTheme } from "../theme";
+import { fontFiles, useTheme } from "../theme";
+import { Icon, IconName } from "../ui/Icon";
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 const InvestNav = createNativeStackNavigator();
+const HomeNav = createNativeStackNavigator();
+
+/** One header look for every pushed screen: ground-coloured, green back. */
+function useStackHeader() {
+  const theme = useTheme();
+  return {
+    headerStyle: { backgroundColor: theme.colors.background },
+    headerTintColor: theme.colors.primary,
+    headerTitleStyle: { fontFamily: fontFiles["700"], color: theme.colors.text },
+    headerBackTitleStyle: { fontFamily: fontFiles["500"] },
+    headerShadowVisible: false,
+    contentStyle: { backgroundColor: theme.colors.background },
+  };
+}
+
+/**
+ * Home is the dashboard plus the monthly report it links to. Insights used
+ * to be a tab of its own; it now opens from Home, one tap deep, under the
+ * same route name so every navigate("Insights") still lands.
+ */
+function HomeStack() {
+  const header = useStackHeader();
+  return (
+    <HomeNav.Navigator screenOptions={header}>
+      <HomeNav.Screen name="Dashboard" component={DashboardScreen} options={{ headerShown: false }} />
+      <HomeNav.Screen name="Insights" component={InsightsScreen} options={{ title: "Monthly report" }} />
+    </HomeNav.Navigator>
+  );
+}
 
 function InvestStack() {
-  const theme = useTheme();
+  const header = useStackHeader();
   return (
     <ErrorBoundary label="Invest">
-    <InvestNav.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: theme.colors.background },
-        headerTintColor: theme.colors.text,
-        headerShadowVisible: false,
-      }}
-    >
+    <InvestNav.Navigator screenOptions={header}>
       <InvestNav.Screen
         name="InvestHome"
         component={InvestHomeScreen}
@@ -124,57 +147,41 @@ function InvestStack() {
   );
 }
 
-function TabIcon({ glyph, color }: { glyph: string; color: string }) {
-  return <Text style={{ color, fontSize: 18 }}>{glyph}</Text>;
-}
-
 /**
- * Five tabs, deliberately. iOS collapses anything past five into a "More" list
- * and Material caps at five, so a sixth tab costs more than it adds.
+ * Four tabs: where you stand, what moved, what you own, and a question.
+ * Insights folded into Home and Settings sits behind the gear there —
+ * places you visit occasionally, not sections you live in.
  *
- * Settings is reached by the gear in the Dashboard header — somewhere you go
- * occasionally, not a peer of the sections you live in. Practice trading sits
- * inside Invest for the same reason.
+ * Route names stay as they were ("Transactions" is labelled Activity) so
+ * existing navigate() calls and deep links keep working.
  */
 function Tabs() {
   const theme = useTheme();
+  const icon = (name: IconName) =>
+    function TabBarIcon({ color }: { color: string }) {
+      return <Icon name={name} size={24} color={color} />;
+    };
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.textMuted,
+        tabBarLabelStyle: { fontFamily: fontFiles["600"], fontSize: 12 },
         tabBarStyle: {
-          backgroundColor: theme.colors.surface,
+          backgroundColor: theme.colors.chrome,
           borderTopColor: theme.colors.border,
         },
       }}
     >
-      <Tab.Screen
-        name="Dashboard"
-        component={DashboardScreen}
-        options={{ tabBarIcon: ({ color }) => <TabIcon glyph="◎" color={color} /> }}
-      />
+      <Tab.Screen name="Home" component={HomeStack} options={{ tabBarIcon: icon("home") }} />
       <Tab.Screen
         name="Transactions"
         component={TransactionsScreen}
-        options={{ tabBarIcon: ({ color }) => <TabIcon glyph="≡" color={color} /> }}
+        options={{ title: "Activity", tabBarLabel: "Activity", tabBarIcon: icon("activity") }}
       />
-      <Tab.Screen
-        name="Insights"
-        component={InsightsScreen}
-        options={{ tabBarIcon: ({ color }) => <TabIcon glyph="◐" color={color} /> }}
-      />
-      <Tab.Screen
-        name="Invest"
-        component={InvestStack}
-        options={{ tabBarIcon: ({ color }) => <TabIcon glyph="▲" color={color} /> }}
-      />
-      <Tab.Screen
-        name="Ask"
-        component={ChatScreen}
-        options={{ tabBarIcon: ({ color }) => <TabIcon glyph="✦" color={color} /> }}
-      />
+      <Tab.Screen name="Invest" component={InvestStack} options={{ tabBarIcon: icon("invest") }} />
+      <Tab.Screen name="Ask" component={ChatScreen} options={{ tabBarIcon: icon("ask") }} />
     </Tab.Navigator>
   );
 }
@@ -191,7 +198,19 @@ export function RootNavigator() {
     hydrate();
   }, [hydrate, hydrateConfig]);
 
-  const navTheme = theme.dark ? DarkTheme : DefaultTheme;
+  const base = theme.dark ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: theme.colors.primary,
+      background: theme.colors.background,
+      card: theme.colors.background,
+      text: theme.colors.text,
+      border: theme.colors.border,
+    },
+  };
+  const header = useStackHeader();
 
   if (status === "loading" || !configHydrated) {
     return (
@@ -211,7 +230,7 @@ export function RootNavigator() {
   return (
     <NavigationContainer theme={navTheme} linking={linking}>
       {status === "authenticated" ? (
-        <Stack.Navigator>
+        <Stack.Navigator screenOptions={header}>
           <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
           {/* Pushed from the Dashboard gear, and still reachable as
               navigate("Settings") from any nested screen. */}

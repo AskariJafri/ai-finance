@@ -1,14 +1,12 @@
-import {
-  ActivityIndicator,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../ui/Text";
+import { ActivityIndicator, View } from "react-native";
 
 import { useAdvice, useGenerateAdvice } from "../api/hooks";
-import { Button } from "./Button";
 import { useTheme } from "../theme";
+import { Banner } from "../ui/Feedback";
+import { Text } from "../ui/Text";
+import { Button } from "./Button";
 
+/** The month's AI advice: a plain-language read on the numbers above it. */
 export function AdviceCard({ month }: { month: string }) {
   const theme = useTheme();
   const advice = useAdvice(month);
@@ -17,54 +15,53 @@ export function AdviceCard({ month }: { month: string }) {
   const current = advice.data;
   const hasContent = !!current?.content;
 
-  const onGenerate = (force: boolean) => generate.mutate({ month, force });
-
   return (
     <View style={{ gap: 12 }}>
       {generate.isPending ? (
-        <View style={styles.pending}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
           <ActivityIndicator color={theme.colors.primary} />
-          <Text style={{ color: theme.colors.textMuted, flex: 1 }}>
-            Running local AI — this can take a minute…
+          <Text tone="muted" style={{ flex: 1 }}>
+            The AI is reading this month's numbers. This can take up to a minute.
           </Text>
         </View>
       ) : hasContent ? (
         <>
           {current!.source === "fallback" ? (
-            <Text style={[styles.fallbackNote, { color: theme.colors.textMuted }]}>
-              AI offline — showing basic tips.
+            <Banner tone="warning">
+              The AI couldn't be reached, so these are standard tips rather than advice on your numbers.
+            </Banner>
+          ) : (
+            <Text variant="caption" tone="muted" style={{ fontWeight: "700" }}>
+              Written by AI
             </Text>
-          ) : null}
-          <Text style={{ color: theme.colors.text, fontSize: 14, lineHeight: 21 }}>
-            {current!.content}
-          </Text>
+          )}
+          <Text style={{ lineHeight: 23 }}>{current!.content}</Text>
         </>
       ) : (
-        <Text style={{ color: theme.colors.textMuted }}>
-          Get a plain-language read on this month's numbers — how you track
-          against 50/30/20 and what to do with what's left over.
+        <Text tone="muted">
+          A plain-language read on this month: how you're tracking against 50/30/20 and what to do with what's left.
         </Text>
       )}
 
+      {generate.isError ? (
+        <Text variant="label" tone="danger">
+          Couldn't get advice right now. Try again in a minute.
+        </Text>
+      ) : null}
+
       {!generate.isPending ? (
         <Button
-          title={hasContent ? "Regenerate advice" : "Generate advice"}
+          title={hasContent ? "Refresh advice" : "Get AI advice"}
           variant={hasContent ? "secondary" : "primary"}
-          onPress={() => onGenerate(hasContent)}
+          onPress={() => generate.mutate({ month, force: hasContent })}
         />
       ) : null}
 
       {current?.disclaimer ? (
-        <Text style={[styles.disclaimer, { color: theme.colors.textMuted }]}>
+        <Text variant="caption" tone="muted">
           {current.disclaimer}
         </Text>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  pending: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
-  fallbackNote: { fontSize: 12, fontStyle: "italic" },
-  disclaimer: { fontSize: 11, lineHeight: 15 },
-});

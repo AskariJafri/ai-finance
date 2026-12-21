@@ -1,17 +1,13 @@
 import { useState } from "react";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../ui/Text";
+import { Pressable, View } from "react-native";
 
 import { Explainer } from "../api/types";
-import { Card } from "./Card";
 import { useTheme } from "../theme";
+import { Sheet } from "../ui/Feedback";
+import { Icon } from "../ui/Icon";
+import { Text } from "../ui/Text";
 
-/** A metric with hero value, context sentence, and a "What is this?" sheet. */
+/** A metric: label, value, one line of context, and "What is this?" behind ⓘ. */
 export function MetricTile({
   label,
   value,
@@ -27,18 +23,27 @@ export function MetricTile({
   const [open, setOpen] = useState(false);
 
   return (
-    <View style={[styles.tile, { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md }]}>
-      <View style={styles.labelRow}>
-        <Text style={[styles.label, { color: theme.colors.textMuted }]}>{label}</Text>
+    <View style={{ flexGrow: 1, flexBasis: "45%", paddingVertical: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Text variant="label" tone="muted">{label}</Text>
         {explainer ? (
-          <Pressable onPress={() => setOpen(true)} hitSlop={10}>
-            <Text style={{ color: theme.colors.primary, fontSize: 12 }}>ⓘ</Text>
+          <Pressable
+            onPress={() => setOpen(true)}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel={`What is ${label}?`}
+          >
+            <Icon name="info" size={14} color={theme.colors.primary} strokeWidth={2} />
           </Pressable>
         ) : null}
       </View>
-      <Text style={[styles.value, { color: theme.colors.text }]}>{value}</Text>
+      <Text tabular style={{ fontSize: 22, lineHeight: 28, fontWeight: "700", marginTop: 2 }}>
+        {value}
+      </Text>
       {context ? (
-        <Text style={[styles.context, { color: theme.colors.textMuted }]}>{context}</Text>
+        <Text variant="caption" tone="muted" style={{ marginTop: 2 }}>
+          {context}
+        </Text>
       ) : null}
 
       {explainer ? (
@@ -57,44 +62,13 @@ export function ExplainerSheet({
   visible: boolean;
   onClose: () => void;
 }) {
-  const theme = useTheme();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={{ width: "100%" }} onPress={() => {}}>
-          <Card style={{ margin: 12 }}>
-            <Text style={[styles.sheetTitle, { color: theme.colors.text }]}>
-              {explainer.title}
-            </Text>
-            <Text style={[styles.sheetShort, { color: theme.colors.primary }]}>
-              {explainer.short}
-            </Text>
-            <Text style={[styles.sheetBody, { color: theme.colors.text }]}>
-              {explainer.body}
-            </Text>
-            <Text style={[styles.sheetCaveat, { color: theme.colors.textMuted }]}>
-              ⚠︎ {explainer.caveat}
-            </Text>
-          </Card>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <Sheet visible={visible} onClose={onClose} title={explainer.title}>
+      <Text style={{ fontWeight: "700" }}>{explainer.short}</Text>
+      <Text style={{ marginTop: 10, lineHeight: 23 }}>{explainer.body}</Text>
+      <Text variant="label" tone="muted" style={{ marginTop: 12 }}>
+        {explainer.caveat}
+      </Text>
+    </Sheet>
   );
 }
-
-const styles = StyleSheet.create({
-  tile: { padding: 12, flexGrow: 1, flexBasis: "45%" },
-  labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  label: { fontSize: 12 },
-  value: { fontSize: 20, fontWeight: "800", marginTop: 2 },
-  context: { fontSize: 11, marginTop: 4, lineHeight: 15 },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-  },
-  sheetTitle: { fontSize: 18, fontWeight: "800" },
-  sheetShort: { fontSize: 14, fontWeight: "600", marginTop: 6 },
-  sheetBody: { fontSize: 14, lineHeight: 21, marginTop: 10 },
-  sheetCaveat: { fontSize: 12, lineHeight: 17, marginTop: 10 },
-});

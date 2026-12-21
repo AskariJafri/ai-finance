@@ -1,8 +1,6 @@
-import {
-  StyleSheet,
-  View,
-} from "react-native";
+import { View } from "react-native";
 import { Text } from "../ui/Text";
+import { Meter } from "../ui/Money";
 
 import { BucketStat, BudgetRuleReport } from "../api/types";
 import { useTheme } from "../theme";
@@ -17,7 +15,7 @@ export function BudgetRuleBars({ report }: { report: BudgetRuleReport }) {
 
   if (report.income <= 0) {
     return (
-      <Text style={{ color: theme.colors.textMuted }}>
+      <Text tone="muted">
         No income detected for this month, so the 50/30/20 split can't be
         computed. Set your monthly income manually if that's wrong.
       </Text>
@@ -25,12 +23,12 @@ export function BudgetRuleBars({ report }: { report: BudgetRuleReport }) {
   }
 
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: 18 }}>
       <Row label="Needs" stat={report.needs} overIsBad />
       <Row label="Wants" stat={report.wants} overIsBad />
       <Row label="Savings" stat={report.savings} overIsBad={false} />
       {report.uncategorized_amount > 0 ? (
-        <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
+        <Text variant="label" tone="muted">
           {formatCurrency(report.uncategorized_amount)} is uncategorized (counted
           as wants) — categorize those transactions for a more accurate split.
         </Text>
@@ -64,93 +62,29 @@ function Row({
 }) {
   const theme = useTheme();
   const share = Math.max(stat.share, 0); // savings can be negative; clamp the bar
-  const fillFrac = Math.min(share, 1);
-  // For needs/wants the portion beyond target is flagged; for savings, meeting
-  // or beating the target is the good case.
+  // Needs/wants past target are flagged; for savings, reaching the target is the good case.
   const over = overIsBad && share > stat.target;
-  const savingsOk = !overIsBad && share >= stat.target;
-  const baseColor = overIsBad ? theme.colors.primary : theme.colors.positive;
   const remainingIsBad = label === "Savings" ? stat.remaining > 0 : stat.remaining < 0;
 
   return (
-    <View>
-      <View style={styles.labelRow}>
-        <Text style={[styles.label, { color: theme.colors.text }]}>{label}</Text>
-        <Text
-          style={{
-            color: remainingIsBad ? theme.colors.negative : theme.colors.positive,
-            fontSize: 15,
-            fontWeight: "700",
-          }}
-        >
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+        <Text style={{ fontWeight: "700" }}>{label}</Text>
+        <Text tabular tone={remainingIsBad ? "negative" : "default"} style={{ fontWeight: "600" }}>
           {remainingLabel(label, stat.remaining)}
         </Text>
       </View>
-      <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginBottom: 6 }}>
-        {formatCurrency(stat.amount)} · {formatPercent(stat.share)} (target{" "}
-        {formatPercent(stat.target)} · {formatCurrency(stat.target_amount)})
+      <Meter
+        value={share}
+        marker={stat.target}
+        color={over ? theme.colors.negative : theme.colors.primary}
+        height={6}
+        accessibilityLabel={`${label}: ${formatPercent(stat.share)} of income, target ${formatPercent(stat.target)}`}
+      />
+      <Text variant="caption" tone="muted" tabular>
+        {formatCurrency(stat.amount)} · {formatPercent(stat.share)} of income · target{" "}
+        {formatPercent(stat.target)} ({formatCurrency(stat.target_amount)})
       </Text>
-      <View style={[styles.track, { backgroundColor: theme.colors.surfaceAlt }]}>
-        {/* Fill up to the target (or the full share if under target). */}
-        <View
-          style={[
-            styles.fill,
-            {
-              width: `${Math.min(fillFrac, over ? stat.target : fillFrac) * 100}%`,
-              backgroundColor: savingsOk ? theme.colors.positive : baseColor,
-            },
-          ]}
-        />
-        {/* Over-target overflow, tinted as a warning. */}
-        {over ? (
-          <View
-            style={[
-              styles.fill,
-              {
-                left: `${stat.target * 100}%`,
-                width: `${(fillFrac - stat.target) * 100}%`,
-                backgroundColor: theme.colors.negative,
-              },
-            ]}
-          />
-        ) : null}
-        {/* Target tick. */}
-        <View
-          style={[
-            styles.tick,
-            { left: `${stat.target * 100}%`, backgroundColor: theme.colors.text },
-          ]}
-        />
-      </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  labelRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 6,
-  },
-  label: { fontSize: 14, fontWeight: "600" },
-  track: {
-    height: 10,
-    borderRadius: 5,
-    overflow: "hidden",
-  },
-  fill: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 5,
-  },
-  tick: {
-    position: "absolute",
-    top: -2,
-    bottom: -2,
-    width: 2,
-    opacity: 0.55,
-  },
-});

@@ -1,15 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text, TextInput } from "../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View } from "react-native";
 
 import {
   useBudgetRule,
@@ -19,15 +9,25 @@ import {
 } from "../api/hooks";
 import { AdviceCard } from "../components/AdviceCard";
 import { BudgetRuleBars } from "../components/BudgetRuleBars";
-import { Button } from "../components/Button";
-import { Card } from "../components/Card";
 import { MonthlyBarsChart } from "../components/MonthlyBarsChart";
 import { MonthSwitcher } from "../components/MonthSwitcher";
 import { useTheme } from "../theme";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Meter,
+  Screen,
+  Section,
+  Sheet,
+  Skeleton,
+  Text,
+  TextInput,
+} from "../ui";
 import { formatCurrency, formatPercent } from "../utils/format";
 
+/** The monthly report: opened from Home. */
 export function InsightsScreen() {
-  const theme = useTheme();
   const report = useMonthlyReport(6);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [editingIncome, setEditingIncome] = useState(false);
@@ -37,161 +37,132 @@ export function InsightsScreen() {
   // Default to the latest month with data.
   const month = selectedMonth ?? monthKeys[monthKeys.length - 1];
   const current = months.find((m) => m.month === month);
-
   const rule = useBudgetRule(month);
 
+  if (report.isLoading) {
+    return (
+      <Screen edgesTop={false}>
+        <Skeleton lines={6} style={{ marginTop: 16 }} />
+      </Screen>
+    );
+  }
+  if (report.isError) {
+    return (
+      <Screen edgesTop={false}>
+        <ErrorState onRetry={report.refetch} />
+      </Screen>
+    );
+  }
+  if (months.length === 0 || !month) {
+    return (
+      <Screen edgesTop={false}>
+        <EmptyState
+          title="No months to report yet"
+          body="Once a bank is connected and transactions have synced, each month's report shows up here."
+        />
+      </Screen>
+    );
+  }
+
+  const spendTotal = current?.spending ?? 0;
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
-      <Text style={[styles.h1, { color: theme.colors.text }]}>Insights</Text>
+    <Screen
+      edgesTop={false}
+      onRefresh={() => {
+        report.refetch();
+        rule.refetch();
+      }}
+      refreshing={report.isRefetching}
+    >
+      <View style={{ paddingHorizontal: 12, paddingTop: 4 }}>
+        <MonthSwitcher months={monthKeys} selected={month} onSelect={setSelectedMonth} />
+      </View>
 
-      {report.isLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={theme.colors.primary} />
+      {current ? (
+        <View style={{ paddingHorizontal: 20, marginTop: 16, flexDirection: "row", flexWrap: "wrap", rowGap: 12 }}>
+          <Stat label="Salary" value={formatCurrency(current.income)} />
+          {current.other_income > 0 ? (
+            <Stat label="Other income" value={formatCurrency(current.other_income)} />
+          ) : null}
+          <Stat label="Spending" value={formatCurrency(current.spending)} />
+          <Stat
+            label="Net"
+            value={`${current.net >= 0 ? "+" : "−"}${formatCurrency(Math.abs(current.net))}`}
+            tone={current.net >= 0 ? "positive" : "negative"}
+          />
         </View>
-      ) : months.length === 0 || !month ? (
-        <View style={styles.center}>
-          <Text style={{ color: theme.colors.textMuted, textAlign: "center" }}>
-            No data yet. Connect a bank and sync some transactions to see
-            monthly reports here.
-          </Text>
+      ) : null}
+
+      <Section title={`Last ${months.length} months`}>
+        <View style={{ paddingHorizontal: 20, marginTop: 6 }}>
+          <MonthlyBarsChart months={months} selected={month} onSelect={setSelectedMonth} />
         </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={{ padding: 16, gap: 14 }}
-          refreshControl={
-            <RefreshControl
-              refreshing={report.isRefetching}
-              onRefresh={() => {
-                report.refetch();
-                rule.refetch();
-              }}
-              tintColor={theme.colors.primary}
-            />
-          }
-        >
-          <MonthSwitcher months={monthKeys} selected={month} onSelect={setSelectedMonth} />
+      </Section>
 
-          <Card>
-            <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-              Last {months.length} months
-            </Text>
-            <View style={{ marginTop: 12 }}>
-              <MonthlyBarsChart
-                months={months}
-                selected={month}
-                onSelect={setSelectedMonth}
-              />
-            </View>
-          </Card>
-
-          {current ? (
-            <Card>
-              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                Summary
-              </Text>
-              <View style={styles.statsRow}>
-                <Stat
-                  label="Salary"
-                  value={formatCurrency(current.income)}
-                  color={theme.colors.positive}
-                />
-                {/* Only worth a column in the months something else arrived. */}
-                {current.other_income > 0 ? (
-                  <Stat
-                    label="Other income"
-                    value={formatCurrency(current.other_income)}
-                    color={theme.colors.positive}
-                  />
-                ) : null}
-                <Stat
-                  label="Spending"
-                  value={formatCurrency(current.spending)}
-                  color={theme.colors.negative}
-                />
-                <Stat
-                  label="Net"
-                  value={formatCurrency(current.net)}
-                  color={theme.colors.text}
+      {current && current.by_category.length > 0 ? (
+        <Section title="Where it went">
+          <View style={{ paddingHorizontal: 20, gap: 14, marginTop: 6 }}>
+            {current.by_category.map((c) => (
+              <View key={c.category} style={{ gap: 6 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+                  <Text numberOfLines={1} style={{ flex: 1 }}>{c.category}</Text>
+                  <Text tabular>{formatCurrency(c.amount)}</Text>
+                </View>
+                <Meter
+                  value={spendTotal > 0 ? c.amount / spendTotal : 0}
+                  accessibilityLabel={`${c.category}, ${formatPercent(spendTotal > 0 ? c.amount / spendTotal : 0)} of spending`}
                 />
               </View>
-              {current.by_category.length > 0 ? (
-                <View style={{ marginTop: 14, gap: 8 }}>
-                  {current.by_category.map((c) => (
-                    <View key={c.category} style={styles.legendRow}>
-                      <View
-                        style={[
-                          styles.legendDot,
-                          { backgroundColor: c.color ?? theme.colors.primary },
-                        ]}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.legendLabel, { color: theme.colors.text }]}
-                      >
-                        {c.category}
-                      </Text>
-                      <Text style={[styles.legendValue, { color: theme.colors.textMuted }]}>
-                        {formatCurrency(c.amount)}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-            </Card>
-          ) : null}
+            ))}
+          </View>
+        </Section>
+      ) : null}
 
-          <Card>
-            <View style={styles.cardHeaderRow}>
-              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                50/30/20 rule
+      <Section title="Needs, wants, savings" action={rule.data ? "Edit income" : undefined} onAction={() => setEditingIncome(true)}>
+        <View style={{ paddingHorizontal: 20 }}>
+          {rule.data ? (
+            <>
+              <Text variant="label" tone="muted" style={{ marginBottom: 14 }}>
+                50/30/20 of {formatCurrency(rule.data.income)} salary
+                {rule.data.income_source === "detected" ? " (detected from deposits)" : " (set by you)"}
+                {rule.data.other_income > 0
+                  ? `. ${formatCurrency(rule.data.other_income)} of other income isn't budgeted.`
+                  : "."}
               </Text>
-              {rule.data ? (
-                <Pressable onPress={() => setEditingIncome(true)} hitSlop={8}>
-                  <Text style={{ color: theme.colors.primary, fontSize: 13 }}>
-                    income {rule.data.income_source === "detected" ? "auto-detected" : "manual"} · edit
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-            {rule.data ? (
-              <>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 13, marginBottom: 12 }}>
-                  {formatCurrency(rule.data.income)} salary — 50% needs, 30% wants,
-                  20% savings
-                  {rule.data.other_income > 0
-                    ? ` · ${formatCurrency(rule.data.other_income)} other income not budgeted`
-                    : ""}
-                </Text>
-                <BudgetRuleBars report={rule.data} />
-              </>
-            ) : rule.isLoading ? (
-              <ActivityIndicator color={theme.colors.primary} style={{ marginTop: 12 }} />
-            ) : null}
-          </Card>
-
-          {month ? (
-            <Card>
-              <Text style={[styles.cardTitle, { color: theme.colors.text, marginBottom: 10 }]}>
-                AI coach
-              </Text>
-              <AdviceCard month={month} />
-            </Card>
+              <BudgetRuleBars report={rule.data} />
+            </>
+          ) : rule.isLoading ? (
+            <Skeleton lines={3} style={{ paddingHorizontal: 0 }} />
+          ) : rule.isError ? (
+            <Text tone="muted">Couldn't load the budget split. Pull down to retry.</Text>
           ) : null}
-        </ScrollView>
-      )}
+        </View>
+      </Section>
 
-      <IncomeOverrideModal visible={editingIncome} onClose={() => setEditingIncome(false)} />
-    </SafeAreaView>
+      <Section title="AI advice">
+        <View style={{ paddingHorizontal: 20 }}>
+          <AdviceCard month={month} />
+        </View>
+      </Section>
+
+      <IncomeSheet visible={editingIncome} onClose={() => setEditingIncome(false)} />
+    </Screen>
   );
 }
 
-function IncomeOverrideModal({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "positive" | "negative" }) {
+  return (
+    <View style={{ width: "50%" }}>
+      <Text variant="label" tone="muted">{label}</Text>
+      <Text tabular tone={tone} style={{ fontSize: 20, lineHeight: 26, fontWeight: "700" }}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function IncomeSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const theme = useTheme();
   const settings = useBudgetSettings();
   const save = useSetBudgetSettings();
@@ -199,6 +170,7 @@ function IncomeOverrideModal({
 
   const currentOverride = settings.data?.monthly_income_override;
   const text = value ?? (currentOverride != null ? String(currentOverride) : "");
+  const parsed = Number(text.replace(/[^0-9.]/g, ""));
 
   const submit = (override: number | null) => {
     save.mutate(
@@ -212,94 +184,38 @@ function IncomeOverrideModal({
     );
   };
 
-  const parsed = Number(text.replace(/[^0-9.]/g, ""));
-
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={{ width: "100%" }} onPress={() => {}}>
-          <Card style={{ margin: 12 }}>
-            <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-              Monthly income for 50/30/20
-            </Text>
-            <Text style={{ color: theme.colors.textMuted, fontSize: 13, marginTop: 4 }}>
-              By default income is detected from your deposits each month. Set a
-              fixed amount here to override it.
-            </Text>
-            <TextInput
-              value={text}
-              onChangeText={setValue}
-              keyboardType="decimal-pad"
-              placeholder="e.g. 4500"
-              placeholderTextColor={theme.colors.textMuted}
-              style={[
-                styles.input,
-                {
-                  color: theme.colors.text,
-                  borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.surfaceAlt,
-                  borderRadius: theme.radius.md,
-                },
-              ]}
-            />
-            <View style={{ gap: 10, marginTop: 14 }}>
-              <Button
-                title="Save"
-                loading={save.isPending}
-                disabled={!text || !(parsed > 0)}
-                onPress={() => submit(parsed)}
-              />
-              {currentOverride != null ? (
-                <Button
-                  title="Clear override (auto-detect)"
-                  variant="secondary"
-                  onPress={() => submit(null)}
-                />
-              ) : null}
-            </View>
-          </Card>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <Sheet visible={visible} onClose={onClose} title="Monthly income">
+      <Text tone="muted">
+        Your budget is built from the salary detected in your deposits each month. Set a fixed amount to use that instead.
+      </Text>
+      <TextInput
+        value={text}
+        onChangeText={setValue}
+        keyboardType="decimal-pad"
+        placeholder="e.g. 4500"
+        accessibilityLabel="Monthly income in dollars"
+        style={{
+          marginTop: 16,
+          borderWidth: 1,
+          borderColor: theme.colors.borderStrong,
+          backgroundColor: theme.colors.surface,
+          borderRadius: theme.radius.md,
+          paddingHorizontal: 14,
+          minHeight: 48,
+        }}
+      />
+      {save.isError ? (
+        <Text tone="danger" variant="label" style={{ marginTop: 8 }}>
+          Couldn't save. Check your connection and try again.
+        </Text>
+      ) : null}
+      <View style={{ gap: 10, marginTop: 16 }}>
+        <Button title="Save income" loading={save.isPending} disabled={!text || !(parsed > 0)} onPress={() => submit(parsed)} />
+        {currentOverride != null ? (
+          <Button title="Go back to detected income" variant="secondary" onPress={() => submit(null)} />
+        ) : null}
+      </View>
+    </Sheet>
   );
 }
-
-function Stat({ label, value, color }: { label: string; value: string; color: string }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text style={{ fontSize: 13, color: theme.colors.textMuted }}>{label}</Text>
-      <Text style={[styles.statValue, { color }]}>{value}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  h1: { fontSize: 28, fontWeight: "800", paddingHorizontal: 16, paddingVertical: 12 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  cardTitle: { fontSize: 16, fontWeight: "700" },
-  cardHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 4,
-  },
-  statsRow: { flexDirection: "row", marginTop: 12, gap: 12 },
-  statValue: { fontSize: 17, fontWeight: "700", marginTop: 2 },
-  legendRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendLabel: { flex: 1, fontSize: 14 },
-  legendValue: { fontSize: 14, fontWeight: "600" },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-  },
-  input: {
-    marginTop: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    height: 48,
-    fontSize: 16,
-  },
-});

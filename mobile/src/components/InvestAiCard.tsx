@@ -1,14 +1,12 @@
-import {
-  ActivityIndicator,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../ui/Text";
+import { ActivityIndicator, View } from "react-native";
 
 import { useGenerateInvestInsight, useInvestInsight } from "../api/hooks";
-import { Button } from "./Button";
 import { useTheme } from "../theme";
+import { Banner } from "../ui/Feedback";
+import { Text } from "../ui/Text";
+import { Button } from "./Button";
 
+/** Portfolio health check: rules compute it, AI explains it in plain words. */
 export function InvestAiCard() {
   const theme = useTheme();
   const insight = useInvestInsight();
@@ -20,49 +18,48 @@ export function InvestAiCard() {
   return (
     <View style={{ gap: 12 }}>
       {generate.isPending ? (
-        <View style={styles.pending}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
           <ActivityIndicator color={theme.colors.primary} />
-          <Text style={{ color: theme.colors.textMuted, flex: 1 }}>
-            Running local AI — this can take a minute…
+          <Text tone="muted" style={{ flex: 1 }}>
+            Checking your portfolio. This can take up to a minute.
           </Text>
         </View>
       ) : hasContent ? (
         <>
           {current!.source === "fallback" ? (
-            <Text style={[styles.note, { color: theme.colors.textMuted }]}>
-              AI offline — showing rule-based checks.
+            <Banner tone="warning">The AI couldn't be reached, so this is the rule-based check on its own.</Banner>
+          ) : (
+            <Text variant="caption" tone="muted" style={{ fontWeight: "700" }}>
+              Checked by rules, explained by AI
             </Text>
-          ) : null}
-          <Text style={{ color: theme.colors.text, fontSize: 14, lineHeight: 21 }}>
-            {current!.content}
-          </Text>
+          )}
+          <Text style={{ lineHeight: 23 }}>{current!.content}</Text>
         </>
       ) : (
-        <Text style={{ color: theme.colors.textMuted }}>
-          A monthly health check of your portfolio: risk level, concentration,
-          drift from targets — computed by rules, explained in plain language.
+        <Text tone="muted">
+          Risk level, concentration and drift from your targets, worked out by rules and explained in plain language.
         </Text>
       )}
 
+      {generate.isError ? (
+        <Text variant="label" tone="danger">
+          Couldn't run the check right now. Try again in a minute.
+        </Text>
+      ) : null}
+
       {!generate.isPending ? (
         <Button
-          title={hasContent ? "Regenerate health check" : "Run health check"}
-          variant={hasContent ? "secondary" : "primary"}
+          title={hasContent ? "Run it again" : "Run health check"}
+          variant="secondary"
           onPress={() => generate.mutate({ force: hasContent })}
         />
       ) : null}
 
       {current?.disclaimer ? (
-        <Text style={[styles.disclaimer, { color: theme.colors.textMuted }]}>
+        <Text variant="caption" tone="muted">
           {current.disclaimer}
         </Text>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  pending: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
-  note: { fontSize: 12, fontStyle: "italic" },
-  disclaimer: { fontSize: 11, lineHeight: 15 },
-});

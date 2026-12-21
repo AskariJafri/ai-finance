@@ -1,16 +1,7 @@
-import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Modal,
-  Pressable,
-  ScrollView,
-  SectionList,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text, TextInput } from "../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation, useRoute } from "@react-navigation/native";
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, SectionList, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   useCategories,
@@ -18,98 +9,137 @@ import {
   useTransactions,
   useUpdateCategory,
 } from "../api/hooks";
-import { Card } from "../components/Card";
-import { TransactionRow } from "../components/TransactionRow";
 import { Transaction } from "../api/types";
+import { TransactionRow } from "../components/TransactionRow";
 import { useTheme } from "../theme";
-import { formatCurrency, formatMonth } from "../utils/format";
-import { isIncome, isSpending } from "../utils/totals";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Group,
+  GroupRow,
+  Icon,
+  Segmented,
+  Sheet,
+  Skeleton,
+  Text,
+  TextInput,
+} from "../ui";
 import { CUSTOM_CATEGORY_PALETTE } from "../utils/categoryPalette";
+import { formatCurrency } from "../utils/format";
+import { isIncome, isSpending } from "../utils/totals";
 
-type MonthSection = {
-  key: string; // "YYYY-MM"
-  title: string;
-  spent: number;
-  income: number;
-  data: Transaction[];
-};
+type Filter = "all" | "uncategorized" | "income" | { categoryId: string };
 
-function groupByMonth(txns: Transaction[]): MonthSection[] {
-  const byKey = new Map<string, MonthSection>();
+type DaySection = { key: string; title: string; data: Transaction[] };
+
+/** "Today", "Yesterday", else "Friday, Dec 19" (with the year when it isn't this one). */
+function dayTitle(iso: string): string {
+  const d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today.getTime() - d.getTime()) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString("en-CA", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+function groupByDay(txns: Transaction[]): DaySection[] {
+  const byKey = new Map<string, DaySection>();
   for (const t of txns) {
-    const key = t.date.slice(0, 7);
-    let section = byKey.get(key);
-    if (!section) {
-      section = { key, title: formatMonth(key), spent: 0, income: 0, data: [] };
-      byKey.set(key, section);
+    let s = byKey.get(t.date);
+    if (!s) {
+      s = { key: t.date, title: dayTitle(t.date), data: [] };
+      byKey.set(t.date, s);
     }
-    if (isSpending(t)) section.spent += t.amount;
-    else if (isIncome(t)) section.income += -t.amount;
-    section.data.push(t);
+    s.data.push(t);
   }
-  // API returns transactions newest-first, so insertion order is already
-  // newest month first and rows within a month stay date-descending.
+  // The API returns newest first, so insertion order is already right.
   return [...byKey.values()];
 }
 
-type CategoryTally = {
-  cat: NonNullable<Transaction["category"]>;
-  spent: number;
-  count: number;
-};
+function matches(t: Transaction, q: string): boolean {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  return (
+    (t.merchant_name ?? t.name).toLowerCase().includes(needle) ||
+    (t.category?.name ?? "").toLowerCase().includes(needle) ||
+    Math.abs(t.amount).toFixed(2).includes(needle.replace(/[$,]/g, ""))
+  );
+}
 
 export function TransactionsScreen() {
   const theme = useTheme();
-  const { data, isLoading, refetch, isRefetching } = useTransactions();
+  const insets = useSafeAreaInsets();
+  const route = useRoute<any>();
+  const navigation = useNavigation<any>();
+  const { data, isLoading, isError, refetch, isRefetching } = useTransactions();
   const categories = useCategories();
   const updateCategory = useUpdateCategory();
   const createCategory = useCreateCategory();
+
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   const [editing, setEditing] = useState<Transaction | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [filterCategoryId, setFilterCategoryId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newBucket, setNewBucket] = useState<"needs" | "wants">("wants");
   const [newColor, setNewColor] = useState(CUSTOM_CATEGORY_PALETTE[0]);
 
+  // Home's "N transactions need a category" lands here pre-filtered.
+  useEffect(() => {
+    const f = route.params?.filter;
+    if (f === "uncategorized" || f === "income") {
+      setFilter(f);
+      navigation.setParams({ filter: undefined });
+    }
+  }, [route.params?.filter, navigation]);
+
   const all = useMemo(() => data ?? [], [data]);
 
-  // Categories actually present in the loaded transactions, each with its total
-  // spend and count — so the filter bar only offers real options, ordered by
-  // how much was spent (most relevant first).
+  const uncategorizedCount = useMemo(
+    () => all.filter((t) => !t.category && !t.is_transfer).length,
+    [all],
+  );
+
+  // Categories present in the loaded transactions, most spent first, so the
+  // chips only offer filters that return something.
   const present = useMemo(() => {
-    const map = new Map<string, CategoryTally>();
+    const map = new Map<string, { id: string; name: string; spent: number }>();
     for (const t of all) {
       if (!t.category) continue;
-      const e = map.get(t.category.id) ?? { cat: t.category, spent: 0, count: 0 };
+      const e = map.get(t.category.id) ?? { id: t.category.id, name: t.category.name, spent: 0 };
       if (isSpending(t)) e.spent += t.amount;
-      e.count += 1;
       map.set(t.category.id, e);
     }
     return [...map.values()].sort((a, b) => b.spent - a.spent);
   }, [all]);
 
-  // A filter can point at a category that's no longer present after a refresh;
-  // fall back to showing everything rather than an empty screen.
-  const activeCat = useMemo(
-    () => present.find((p) => p.cat.id === filterCategoryId) ?? null,
-    [present, filterCategoryId],
-  );
+  const filtered = useMemo(() => {
+    let rows = all;
+    if (filter === "uncategorized") rows = rows.filter((t) => !t.category && !t.is_transfer);
+    else if (filter === "income") rows = rows.filter(isIncome);
+    else if (typeof filter === "object") rows = rows.filter((t) => t.category?.id === filter.categoryId);
+    return rows.filter((t) => matches(t, query.trim()));
+  }, [all, filter, query]);
 
-  const filtered = useMemo(
-    () => (activeCat ? all.filter((t) => t.category?.id === activeCat.cat.id) : all),
-    [all, activeCat],
-  );
+  const totals = useMemo(() => {
+    let out = 0;
+    let inc = 0;
+    for (const t of filtered) {
+      if (isSpending(t)) out += t.amount;
+      else if (isIncome(t)) inc += -t.amount;
+    }
+    return { out, inc };
+  }, [filtered]);
 
-  const sections = useMemo(() => groupByMonth(filtered), [filtered]);
-
-  const toggle = (key: string) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const sections = useMemo(() => groupByDay(filtered), [filtered]);
 
   const onPick = (categoryId: string) => {
     if (!editing) return;
@@ -135,326 +165,233 @@ export function TransactionsScreen() {
     );
   };
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
-      <Text style={[styles.h1, { color: theme.colors.text }]}>Transactions</Text>
+  const isOn = (f: Filter) =>
+    typeof f === "object" && typeof filter === "object" ? f.categoryId === filter.categoryId : f === filter;
 
-      {!isLoading && present.length > 0 ? (
+  const header = (
+    <View>
+      <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
+        <Text variant="title" accessibilityRole="header">
+          Activity
+        </Text>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            minHeight: 44,
+            marginTop: 16,
+            paddingHorizontal: 12,
+            borderRadius: theme.radius.md,
+            backgroundColor: theme.colors.surfaceAlt,
+          }}
+        >
+          <Icon name="search" size={18} color={theme.colors.textMuted} strokeWidth={2} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search merchants, categories, amounts"
+            accessibilityLabel="Search transactions"
+            returnKeyType="search"
+            autoCorrect={false}
+            style={{ flex: 1, fontSize: 15, paddingVertical: 10 }}
+          />
+          {query ? (
+            <Pressable onPress={() => setQuery("")} accessibilityLabel="Clear search" hitSlop={10}>
+              <Icon name="close" size={16} color={theme.colors.textMuted} strokeWidth={2} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      {all.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
+          contentContainerStyle={{ paddingHorizontal: 20, gap: 8, paddingTop: 14 }}
         >
-          <Chip label="All" active={!activeCat} onPress={() => setFilterCategoryId(null)} />
+          <Chip label="All" selected={isOn("all")} onPress={() => setFilter("all")} />
+          {uncategorizedCount > 0 ? (
+            <Chip
+              label={`To categorise · ${uncategorizedCount}`}
+              selected={isOn("uncategorized")}
+              onPress={() => setFilter("uncategorized")}
+            />
+          ) : null}
+          <Chip label="Income" selected={isOn("income")} onPress={() => setFilter("income")} />
           {present.map((p) => (
             <Chip
-              key={p.cat.id}
-              label={p.cat.name}
-              color={p.cat.color ?? undefined}
-              active={activeCat?.cat.id === p.cat.id}
-              onPress={() => setFilterCategoryId(p.cat.id)}
+              key={p.id}
+              label={p.name}
+              selected={isOn({ categoryId: p.id })}
+              onPress={() => setFilter({ categoryId: p.id })}
             />
           ))}
         </ScrollView>
       ) : null}
 
-      {activeCat ? (
-        <View style={[styles.summary, { borderBottomColor: theme.colors.border }]}>
-          <Text style={{ color: theme.colors.textMuted, fontSize: 13 }}>
-            <Text style={{ color: theme.colors.text, fontWeight: "700" }}>
-              {activeCat.cat.name}
-            </Text>
-            {"  ·  "}
-            <Text style={{ color: theme.colors.text, fontWeight: "700" }}>
-              {formatCurrency(activeCat.spent)}
-            </Text>{" "}
-            spent · {activeCat.count} transaction{activeCat.count === 1 ? "" : "s"}
+      {filtered.length > 0 ? (
+        <View style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 20, marginTop: 20 }}>
+          <Text variant="label" tone="muted">
+            {filtered.length} transaction{filtered.length === 1 ? "" : "s"}
+          </Text>
+          <Text variant="label" tone="muted" tabular>
+            Out {formatCurrency(totals.out)} · In {formatCurrency(totals.inc)}
           </Text>
         </View>
       ) : null}
+    </View>
+  );
 
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.background, paddingTop: insets.top }}>
       {isLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={theme.colors.primary} />
-        </View>
+        <>
+          {header}
+          <Skeleton lines={6} style={{ marginTop: 24 }} />
+        </>
+      ) : isError ? (
+        <>
+          {header}
+          <ErrorState onRetry={refetch} />
+        </>
       ) : (
         <SectionList
-          sections={sections.map((s) =>
-            collapsed.has(s.key) ? { ...s, data: [] } : s,
-          )}
+          sections={sections}
           keyExtractor={(t) => t.id}
-          contentContainerStyle={{ padding: 16 }}
+          ListHeaderComponent={header}
+          contentContainerStyle={{ paddingBottom: 40 }}
           refreshing={isRefetching}
           onRefresh={refetch}
           stickySectionHeadersEnabled
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
-            <Text style={{ color: theme.colors.textMuted, textAlign: "center", marginTop: 40 }}>
-              No transactions yet. Connect a bank from the Dashboard.
-            </Text>
+            all.length === 0 ? (
+              <EmptyState
+                title="No transactions yet"
+                body="Connect a bank and your transactions come in on their own, sorted into categories."
+                action="Connect a bank"
+                onAction={() => navigation.navigate("LinkBank")}
+              />
+            ) : (
+              <EmptyState
+                title="Nothing matches"
+                body={query ? `No transactions match "${query}".` : "No transactions in this filter."}
+                action="Show everything"
+                onAction={() => {
+                  setQuery("");
+                  setFilter("all");
+                }}
+              />
+            )
           }
           renderSectionHeader={({ section }) => (
-            <Pressable
-              onPress={() => toggle(section.key)}
-              style={[
-                styles.sectionHeader,
-                {
-                  backgroundColor: theme.colors.background,
-                  borderBottomColor: theme.colors.border,
-                },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
+            <View style={{ backgroundColor: theme.colors.background, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 4 }}>
+              <Text variant="label" tone="muted" style={{ fontWeight: "700" }} accessibilityRole="header">
                 {section.title}
               </Text>
-              <View style={styles.sectionTotals}>
-                <Text style={[styles.sectionTotal, { color: theme.colors.negative }]}>
-                  −{formatCurrency(section.spent)}
-                </Text>
-                <Text style={[styles.sectionTotal, { color: theme.colors.positive }]}>
-                  +{formatCurrency(section.income)}
-                </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
-                  {collapsed.has(section.key) ? "▸" : "▾"}
-                </Text>
-              </View>
-            </Pressable>
+            </View>
           )}
-          renderItem={({ item }) => (
-            <TransactionRow txn={item} onPress={() => setEditing(item)} />
+          renderItem={({ item, index, section }) => (
+            <TransactionRow
+              txn={item}
+              onPress={() => setEditing(item)}
+              divider={index < section.data.length - 1}
+            />
           )}
         />
       )}
 
-      <Modal
-        visible={!!editing}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEditing(null)}
+      <Sheet
+        visible={!!editing && !creating}
+        onClose={() => setEditing(null)}
+        title={`Category for ${editing?.merchant_name ?? editing?.name ?? ""}`}
       >
-        <Pressable style={styles.backdrop} onPress={() => setEditing(null)}>
-          <Pressable style={{ width: "100%" }} onPress={() => {}}>
-            <Card style={{ margin: 12 }}>
-              <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
-                Categorize “{editing?.merchant_name ?? editing?.name}”
-              </Text>
-              <Text style={{ color: theme.colors.textMuted, marginBottom: 8, fontSize: 13 }}>
-                Your choice trains future auto-categorization.
-              </Text>
-              {/* Above the list, not in a ListFooterComponent: the list is
-                  capped at 360px and there are ~17 categories, so anything
-                  after them is below the fold and effectively undiscoverable. */}
-              <Pressable
-                onPress={() => setCreating(true)}
-                style={({ pressed }) => [
-                  styles.newCategoryRow,
-                  {
-                    borderColor: theme.colors.primary,
-                    opacity: pressed ? 0.6 : 1,
-                  },
-                ]}
-              >
-                <Text style={{ color: theme.colors.primary, fontWeight: "700", fontSize: 15 }}>
-                  + New category
-                </Text>
-              </Pressable>
-              <FlatList
-                data={categories.data ?? []}
-                keyExtractor={(c) => c.id}
-                style={{ maxHeight: 360 }}
-                renderItem={({ item }) => (
-                  <Pressable
-                    onPress={() => onPick(item.id)}
-                    style={({ pressed }) => [
-                      styles.catRow,
-                      { borderBottomColor: theme.colors.border, opacity: pressed ? 0.6 : 1 },
-                    ]}
-                  >
-                    <View
-                      style={[styles.catDot, { backgroundColor: item.color ?? theme.colors.primary }]}
-                    />
-                    <Text style={[styles.catName, { color: theme.colors.text }]}>{item.name}</Text>
-                    {editing?.category?.id === item.id ? (
-                      <Text style={{ color: theme.colors.primary }}>✓</Text>
-                    ) : null}
-                  </Pressable>
-                )}
-              />
-            </Card>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <Text variant="label" tone="muted" style={{ marginBottom: 8 }}>
+          {editing?.category_source === "ai"
+            ? "Chosen by AI. Your pick also teaches future auto-categorisation."
+            : "Your pick also teaches future auto-categorisation."}
+        </Text>
+        <Button title="New category" variant="quiet" onPress={() => setCreating(true)} style={{ alignSelf: "flex-start" }} />
+        <Group style={{ marginHorizontal: -20, marginTop: 4 }}>
+          {(categories.data ?? []).map((c) => (
+            <GroupRow
+              key={c.id}
+              title={c.name}
+              onPress={() => onPick(c.id)}
+              chevron={false}
+              trailing={
+                editing?.category?.id === c.id ? (
+                  <Icon name="check" size={18} color={theme.colors.primary} strokeWidth={2.2} />
+                ) : undefined
+              }
+              accessibilityLabel={`${c.name}${editing?.category?.id === c.id ? ", current" : ""}`}
+            />
+          ))}
+        </Group>
+      </Sheet>
 
-      <Modal
-        visible={creating}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCreating(false)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setCreating(false)}>
-          <Pressable style={{ width: "100%" }} onPress={() => {}}>
-            <Card style={{ margin: 12 }}>
-              <Text style={[styles.modalTitle, { color: theme.colors.text }]}>New category</Text>
-              <TextInput
-                value={newName}
-                onChangeText={setNewName}
-                placeholder="Name"
-                placeholderTextColor={theme.colors.textMuted}
-                style={[
-                  styles.nameInput,
-                  { color: theme.colors.text, borderColor: theme.colors.border },
-                ]}
-              />
-              <View style={styles.bucketRow}>
-                <Chip
-                  label="Essential (needs)"
-                  active={newBucket === "needs"}
-                  onPress={() => setNewBucket("needs")}
-                />
-                <Chip
-                  label="Lifestyle (wants)"
-                  active={newBucket === "wants"}
-                  onPress={() => setNewBucket("wants")}
-                />
-              </View>
-              <View style={styles.swatchRow}>
-                {CUSTOM_CATEGORY_PALETTE.map((c) => (
-                  <Pressable
-                    key={c}
-                    onPress={() => setNewColor(c)}
-                    style={[
-                      styles.swatch,
-                      { backgroundColor: c },
-                      newColor === c ? { borderColor: theme.colors.text, borderWidth: 2 } : null,
-                    ]}
-                  />
-                ))}
-              </View>
-              <Pressable
-                onPress={onCreateCategory}
-                disabled={!newName.trim() || createCategory.isPending}
-                style={[
-                  styles.createButton,
-                  {
-                    backgroundColor: theme.colors.primary,
-                    opacity: !newName.trim() || createCategory.isPending ? 0.5 : 1,
-                  },
-                ]}
-              >
-                <Text style={{ color: theme.colors.primaryText, fontWeight: "700" }}>Create</Text>
-              </Pressable>
-            </Card>
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </SafeAreaView>
+      <Sheet visible={creating} onClose={() => setCreating(false)} title="New category">
+        <View style={{ gap: 16 }}>
+          <TextInput
+            value={newName}
+            onChangeText={setNewName}
+            placeholder="Name, e.g. Pets"
+            accessibilityLabel="Category name"
+            autoFocus
+            style={{
+              borderWidth: 1,
+              borderColor: theme.colors.borderStrong,
+              backgroundColor: theme.colors.surface,
+              borderRadius: theme.radius.md,
+              paddingHorizontal: 14,
+              minHeight: 48,
+            }}
+          />
+          <View style={{ gap: 6 }}>
+            <Text variant="label" tone="muted">Counts toward</Text>
+            <Segmented
+              options={[
+                { value: "needs", label: "Needs" },
+                { value: "wants", label: "Wants" },
+              ]}
+              value={newBucket}
+              onChange={setNewBucket}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text variant="label" tone="muted">Colour in charts</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {CUSTOM_CATEGORY_PALETTE.map((c) => (
+                <Pressable
+                  key={c}
+                  onPress={() => setNewColor(c)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: newColor === c }}
+                  accessibilityLabel={`Colour ${c}`}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: 2,
+                    borderColor: newColor === c ? theme.colors.text : "transparent",
+                  }}
+                >
+                  <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: c }} />
+                </Pressable>
+              ))}
+            </View>
+          </View>
+          <Button
+            title="Create category"
+            onPress={onCreateCategory}
+            disabled={!newName.trim()}
+            loading={createCategory.isPending}
+          />
+        </View>
+      </Sheet>
+    </View>
   );
 }
-
-function Chip({
-  label,
-  color,
-  active,
-  onPress,
-}: {
-  label: string;
-  color?: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.chip,
-        {
-          backgroundColor: active ? theme.colors.primary : theme.colors.surfaceAlt,
-          borderColor: active ? theme.colors.primary : theme.colors.border,
-        },
-      ]}
-    >
-      {color ? <View style={[styles.chipDot, { backgroundColor: color }]} /> : null}
-      <Text
-        style={{
-          color: active ? theme.colors.primaryText : theme.colors.text,
-          fontWeight: "600",
-          fontSize: 13,
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  h1: { fontSize: 28, fontWeight: "800", paddingHorizontal: 16, paddingVertical: 12 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
-  chipRow: { paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  chipDot: { width: 9, height: 9, borderRadius: 5 },
-  summary: {
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    marginBottom: 4,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: "700" },
-  sectionTotals: { flexDirection: "row", alignItems: "center", gap: 10 },
-  sectionTotal: { fontSize: 13, fontWeight: "600" },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-  },
-  modalTitle: { fontSize: 17, fontWeight: "700", marginBottom: 4 },
-  catRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  catDot: { width: 12, height: 12, borderRadius: 6 },
-  catName: { flex: 1, fontSize: 16 },
-  newCategoryRow: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  nameInput: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    marginTop: 8,
-    marginBottom: 12,
-  },
-  bucketRow: { flexDirection: "row", gap: 8, marginBottom: 12 },
-  swatchRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 16 },
-  swatch: { width: 28, height: 28, borderRadius: 14 },
-  createButton: {
-    height: 44,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
