@@ -86,61 +86,61 @@ function InvestStack() {
       <InvestNav.Screen
         name="Holdings"
         component={HoldingsScreen}
-        options={{ title: "" }}
+        options={{ title: "Holdings" }}
       />
       <InvestNav.Screen
         name="Watchlist"
         component={WatchlistScreen}
-        options={{ title: "" }}
+        options={{ title: "Watchlist" }}
       />
       <InvestNav.Screen
         name="SymbolChart"
         component={SymbolChartScreen}
-        options={{ title: "" }}
+        options={({ route }: any) => ({ title: route.params?.symbol ?? "Chart" })}
       />
       <InvestNav.Screen
         name="Committee"
         component={CommitteeScreen}
-        options={{ title: "" }}
+        options={{ title: "AI committee" }}
       />
       <InvestNav.Screen
         name="Actions"
         component={ActionsScreen}
-        options={{ title: "" }}
+        options={{ title: "What should I do?" }}
       />
       <InvestNav.Screen
         name="DeployCash"
         component={DeployCashScreen}
-        options={{ title: "" }}
+        options={{ title: "Invest cash" }}
       />
       <InvestNav.Screen
         name="AutoTrader"
         component={AutoTraderScreen}
-        options={{ title: "" }}
+        options={{ title: "Auto-trader" }}
       />
-      <InvestNav.Screen name="Risk" component={RiskScreen} options={{ title: "" }} />
+      <InvestNav.Screen name="Risk" component={RiskScreen} options={{ title: "Risk" }} />
       <InvestNav.Screen
         name="Projections"
         component={ProjectionsScreen}
-        options={{ title: "" }}
+        options={{ title: "Projections" }}
       />
       <InvestNav.Screen
         name="Scenarios"
         component={ScenariosScreen}
-        options={{ title: "" }}
+        options={{ title: "Stress test" }}
       />
-      <InvestNav.Screen name="Backtest" component={BacktestScreen} options={{ title: "" }} />
+      <InvestNav.Screen name="Backtest" component={BacktestScreen} options={{ title: "Backtest" }} />
       <InvestNav.Screen
         name="Rebalance"
         component={RebalanceScreen}
-        options={{ title: "" }}
+        options={{ title: "Rebalance" }}
       />
       {/* Practice trading. It sits inside Invest but is titled as simulated
           everywhere it surfaces, so a paper trade can never read as a real one. */}
       <InvestNav.Screen
         name="Paper"
         component={PaperTradingScreen}
-        options={{ title: "Practice · simulated money" }}
+        options={{ title: "Practice account" }}
       />
     </InvestNav.Navigator>
     </ErrorBoundary>

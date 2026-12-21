@@ -1,52 +1,55 @@
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text, TextInput } from "../../ui/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 
 import {
+  DEPLOY_PLAN_KEY,
   useAcceptDeployPlan,
   useBrokerageConnections,
-  DEPLOY_PLAN_KEY,
   useDeployPlan,
   useLastMutation,
   usePortfolio,
 } from "../../api/hooks";
 import type { DeployPlan, Sizing } from "../../api/types";
-import { Button } from "../../components/Button";
-import { Card } from "../../components/Card";
 import { useTheme } from "../../theme";
+import {
+  Banner,
+  Button,
+  Chip,
+  Icon,
+  ListRow,
+  Screen,
+  Section,
+  Segmented,
+  Tag,
+  Text,
+  TextInput,
+} from "../../ui";
 import { formatCurrency, formatPercent } from "../../utils/format";
 
 const PRESETS = [500, 1000, 5000] as const;
-// How many names to split across. Fewer, larger positions is the right default
-// on a small amount — whole shares mean a wide split just buys nothing.
-const POSITION_CHOICES = [2, 3, 4, 5] as const;
+// Fewer, larger positions is the right default on a small amount: whole
+// shares mean a wide split just buys nothing.
+const POSITION_CHOICES = ["2", "3", "4", "5"] as const;
 
-/** How the plan was actually judged.
- *
- * Three states, not two: the server now derives this from the verdicts that
- * came back rather than from an availability check made before any of them.
- * A scan can legitimately get a model read on some tickers and fall back on
- * others, and calling that "AI committee" overstated the work behind it.
+/**
+ * How the plan was judged. Three states, derived from the verdicts that came
+ * back: a scan can get an AI read on some tickers and fall back on others.
  */
-function sourceLabel(source: string): string {
-  if (source === "ai") return "AI committee";
-  if (source === "mixed") return "AI committee (some fell back to rules)";
-  return "rules only (AI offline)";
+function sourceText(source: string): { title: string; body: string } {
+  if (source === "ai")
+    return { title: "Picked by AI", body: "A rules pass ranked the market, then the AI committee chose from the shortlist." };
+  if (source === "mixed")
+    return { title: "Partly picked by AI", body: "Some tickers fell back to the rules-based read because the AI didn't answer for them." };
+  return { title: "Rules-based picks", body: "The AI couldn't be reached, so these come from the rules-based ranking alone." };
 }
 
+/** "Invest cash": an amount becomes a specific list of buys. */
 export function DeployCashScreen() {
   const theme = useTheme();
   const navigation = useNavigation<any>();
   const [amount, setAmount] = useState("1000");
-  const [positions, setPositions] = useState<number>(4);
+  const [positions, setPositions] = useState<(typeof POSITION_CHOICES)[number]>("4");
   const [showPassed, setShowPassed] = useState(false);
   const [sizing, setSizing] = useState<Sizing | null>(null);
 
@@ -58,10 +61,8 @@ export function DeployCashScreen() {
   const plan = useLastMutation<DeployPlan>(DEPLOY_PLAN_KEY);
   const accept = useAcceptDeployPlan();
 
-  // A linked broker means fractional shares are buyable, and dollar sizing is
-  // the only thing that works when one share costs more than the whole amount.
-  // Whole shares stay the default without one, since that is what you can
-  // actually place by hand. Once the user picks, their choice wins.
+  // A linked broker means fractional shares are buyable; whole shares stay the
+  // default without one, since that's what can be placed by hand.
   const linked = (connections.data ?? []).length > 0;
   const effectiveSizing: Sizing = sizing ?? (linked ? "dollars" : "shares");
 
@@ -72,320 +73,228 @@ export function DeployCashScreen() {
   const run = () => {
     if (!(parsed > 0)) return;
     setShowPassed(false);
-    startPlan.mutate({ amount: parsed, max_positions: positions, sizing: effectiveSizing });
+    startPlan.mutate({ amount: parsed, max_positions: Number(positions), sizing: effectiveSizing });
   };
 
   const acceptPlan = () => {
     if (!result?.picks.length) return;
     accept.mutate(
       {
-        orders: result.picks.map((p) => ({
-          symbol: p.symbol,
-          qty: p.qty,
-          price: p.price,
-          reason: p.rationale,
-        })),
+        orders: result.picks.map((p) => ({ symbol: p.symbol, qty: p.qty, price: p.price, reason: p.rationale })),
         sizing: result.sizing,
       },
       { onSuccess: () => navigation.navigate("Rebalance") },
     );
   };
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Invest cash</Text>
+  const src = result ? sourceText(result.source) : null;
 
-        <Card>
-          <Text style={[styles.label, { color: theme.colors.textMuted }]}>
-            How much do you want to invest? (CAD)
-          </Text>
+  return (
+    <Screen edgesTop={false}>
+      <View style={{ paddingHorizontal: 20, paddingTop: 8, gap: 20 }}>
+        <View style={{ gap: 8 }}>
+          <Text variant="label" tone="muted">Amount to invest (CAD)</Text>
           <TextInput
             value={amount}
             onChangeText={setAmount}
             keyboardType="decimal-pad"
             placeholder="1000"
-            placeholderTextColor={theme.colors.textMuted}
-            style={[
-              styles.input,
-              {
-                color: theme.colors.text,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surfaceAlt,
-                borderRadius: theme.radius.md,
-              },
-            ]}
+            accessibilityLabel="Amount to invest, in dollars"
+            style={{
+              borderWidth: 1,
+              borderColor: theme.colors.borderStrong,
+              backgroundColor: theme.colors.surface,
+              borderRadius: theme.radius.md,
+              paddingHorizontal: 14,
+              minHeight: 52,
+              fontSize: 20,
+              fontWeight: "700",
+            }}
           />
-          <View style={styles.segmentRow}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {PRESETS.map((p) => (
-              <Segment
-                key={p}
-                active={parsed === p}
-                label={formatCurrency(p)}
-                onPress={() => setAmount(String(p))}
-              />
+              <Chip key={p} label={formatCurrency(p).replace(".00", "")} selected={parsed === p} onPress={() => setAmount(String(p))} />
             ))}
-          </View>
-          {availableCash > 0 ? (
-            <Pressable onPress={() => setAmount(String(availableCash))} hitSlop={8}>
-              <Text style={{ color: theme.colors.primary, fontSize: 12, marginTop: 10 }}>
-                Use my cash — {formatCurrency(availableCash)}
-              </Text>
-            </Pressable>
-          ) : null}
-
-          <Text
-            style={[styles.label, { color: theme.colors.textMuted, marginTop: 16 }]}
-          >
-            Split across up to
-          </Text>
-          <View style={styles.segmentRow}>
-            {POSITION_CHOICES.map((n) => (
-              <Segment
-                key={n}
-                active={positions === n}
-                label={`${n} tickers`}
-                onPress={() => setPositions(n)}
+            {availableCash > 0 ? (
+              <Chip
+                label={`All my cash · ${formatCurrency(availableCash)}`}
+                selected={parsed === availableCash}
+                onPress={() => setAmount(String(availableCash))}
               />
-            ))}
-          </View>
+            ) : null}
+          </ScrollView>
+        </View>
 
-          <Text style={[styles.label, { color: theme.colors.textMuted, marginTop: 16 }]}>
-            Size each buy in
-          </Text>
-          <View style={styles.segmentRow}>
-            <Segment
-              active={effectiveSizing === "dollars"}
-              label="Dollar amounts"
-              onPress={() => setSizing("dollars")}
-            />
-            <Segment
-              active={effectiveSizing === "shares"}
-              label="Whole shares"
-              onPress={() => setSizing("shares")}
-            />
-          </View>
-          <Text style={[styles.hint, { color: theme.colors.textMuted, marginTop: 6 }]}>
+        <View style={{ gap: 8 }}>
+          <Text variant="label" tone="muted">Split across up to</Text>
+          <Segmented
+            options={POSITION_CHOICES.map((n) => ({ value: n, label: `${n} names` }))}
+            value={positions}
+            onChange={setPositions}
+          />
+        </View>
+
+        <View style={{ gap: 8 }}>
+          <Text variant="label" tone="muted">Size each buy in</Text>
+          <Segmented
+            options={[
+              { value: "dollars", label: "Dollars" },
+              { value: "shares", label: "Whole shares" },
+            ]}
+            value={effectiveSizing}
+            onChange={setSizing}
+          />
+          <Text variant="caption" tone="muted">
             {effectiveSizing === "dollars"
-              ? "Spends the full amount and can buy a fraction of a share — Wealthsimple and Questrade both allow this."
+              ? "Spends the full amount, buying fractions of a share where needed. Wealthsimple and Questrade both allow this."
               : "Whole shares only, so some of the amount stays in cash and pricier names may drop out."}
           </Text>
+        </View>
 
+        <View style={{ gap: 8 }}>
           <Button
-            title="Build my plan"
+            title={result ? "Build a new plan" : "Build my plan"}
+            variant={result ? "secondary" : "primary"}
             onPress={run}
             disabled={!(parsed > 0) || plan.isPending}
             loading={plan.isPending}
-            style={{ marginTop: 14 }}
           />
-          <Text style={[styles.hint, { color: theme.colors.textMuted }]}>
-            A rules pass ranks the whole universe, then the AI committee argues over the
-            shortlist — one deliberation per finalist. Give it a few seconds. You may get
-            fewer names than asked for: the committee has to like them
-            {effectiveSizing === "shares" ? ", and each position needs at least one whole share" : ""}.
-          </Text>
           {plan.error ? (
-            <Text style={{ color: theme.colors.danger, fontSize: 12, marginTop: 8 }}>
-              {(plan.error as any)?.response?.data?.detail ?? "Could not build a plan."}
+            <Text variant="label" tone="danger">
+              {(plan.error as any)?.response?.data?.detail ?? "Couldn't build a plan. Try again."}
             </Text>
           ) : null}
-        </Card>
-
-        {plan.isPending ? <Working /> : null}
-
-        {result ? (
-          <>
-            <Card>
-              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                {result.picks.length ? "Your plan" : "No buys this time"}
-              </Text>
-              <Text style={[styles.note, { color: theme.colors.textMuted }]}>{result.note}</Text>
-
-              {result.picks.map((p) => (
-                <View
-                  key={p.symbol}
-                  style={[styles.pick, { borderTopColor: theme.colors.border }]}
-                >
-                  <View style={styles.pickHead}>
-                    <Text style={[styles.symbol, { color: theme.colors.text }]}>{p.symbol}</Text>
-                    <Text style={[styles.value, { color: theme.colors.text }]}>
-                      {formatCurrency(p.est_value)}
-                    </Text>
-                  </View>
-                  <Text style={{ color: theme.colors.textMuted, fontSize: 13 }}>
-                    {result.sizing === "dollars"
-                      ? `≈ ${p.qty.toFixed(4)} shares @ ${formatCurrency(p.price)}`
-                      : `${p.qty} share${p.qty === 1 ? "" : "s"} @ ${formatCurrency(p.price)}`}{" "}
-                    · {formatPercent(p.weight)} of the amount · confidence{" "}
-                    {formatPercent(p.confidence)}
-                  </Text>
-                  {p.rationale ? (
-                    <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 4 }}>
-                      {p.rationale}
-                    </Text>
-                  ) : null}
-                </View>
-              ))}
-
-              <View style={[styles.totals, { borderTopColor: theme.colors.border }]}>
-                <Row label="Invested" value={formatCurrency(result.invested)} />
-                <Row label="Stays in cash" value={formatCurrency(result.cash_remaining)} />
-                <Row
-                  label="Considered"
-                  value={`${result.considered} ticker${result.considered === 1 ? "" : "s"} · ${sourceLabel(
-                    result.source,
-                  )}`}
-                />
-              </View>
-
-              {result.picks.length ? (
-                <>
-                  <Button
-                    title="Add to my trade checklist"
-                    onPress={acceptPlan}
-                    loading={accept.isPending}
-                    style={{ marginTop: 14 }}
-                  />
-                  <Text style={[styles.hint, { color: theme.colors.textMuted }]}>
-                    This only proposes the trades. You approve each one before anything is
-                    placed.
-                  </Text>
-                </>
-              ) : null}
-              {accept.error ? (
-                <Text style={{ color: theme.colors.danger, fontSize: 12, marginTop: 8 }}>
-                  {(accept.error as any)?.response?.data?.detail ?? "Could not save the plan."}
-                </Text>
-              ) : null}
-            </Card>
-
-            {result.passed.length ? (
-              <Card>
-                <Pressable onPress={() => setShowPassed((s) => !s)} hitSlop={8}>
-                  <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-                    Considered and passed ({result.passed.length}) {showPassed ? "▾" : "▸"}
-                  </Text>
-                </Pressable>
-                {showPassed
-                  ? result.passed.map((p) => (
-                      <View key={`${p.symbol}-${p.action}`} style={{ marginTop: 10 }}>
-                        <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: "600" }}>
-                          {p.symbol} — {p.action}
-                        </Text>
-                        <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
-                          {p.reason}
-                        </Text>
-                      </View>
-                    ))
-                  : null}
-              </Card>
-            ) : null}
-
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>
-              {result.disclaimer}
-            </Text>
-          </>
-        ) : !plan.isPending ? (
-          <Text style={{ color: theme.colors.textMuted, textAlign: "center", padding: 12 }}>
-            Enter an amount and the committee will turn it into a specific list of whole
-            shares — with the reasoning for every name it picked, and every name it didn't.
-          </Text>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
-/** A bare spinner reads as "stuck" over several minutes — name the stage instead. */
-function Working() {
-  const theme = useTheme();
-  const [seconds, setSeconds] = useState(0);
-
-  useEffect(() => {
-    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const stage =
-    seconds < 10
-      ? "Ranking candidates on trend and momentum…"
-      : "Committee deliberating — five agents per ticker…";
-
-  return (
-    <Card>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <ActivityIndicator color={theme.colors.primary} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: theme.colors.text, fontSize: 14, fontWeight: "600" }}>{stage}</Text>
-          <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 2 }}>
-            {Math.floor(seconds / 60)}m {seconds % 60}s elapsed · usually 2–4 minutes
-          </Text>
         </View>
       </View>
-    </Card>
+
+      {plan.isPending ? <Working /> : null}
+
+      {result && src ? (
+        <>
+          <View style={{ paddingHorizontal: 20, marginTop: 24, gap: 10 }}>
+            <Banner tone="info" title={src.title}>{src.body}</Banner>
+            {result.note ? <Text tone="muted">{result.note}</Text> : null}
+          </View>
+
+          <Section title={result.picks.length ? "The plan" : "No buys this time"}>
+            {result.picks.map((p, i) => (
+              <View
+                key={p.symbol}
+                style={{
+                  paddingHorizontal: 20,
+                  paddingVertical: 14,
+                  gap: 4,
+                  borderBottomWidth: i < result.picks.length - 1 ? 1 : 0,
+                  borderBottomColor: theme.colors.border,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Text style={{ fontWeight: "700", fontSize: 17 }}>{p.symbol}</Text>
+                  <Tag tone="up">Buy</Tag>
+                  <Text tabular style={{ marginLeft: "auto", fontWeight: "700" }}>{formatCurrency(p.est_value)}</Text>
+                </View>
+                <Text variant="label" tone="muted" tabular>
+                  {result.sizing === "dollars"
+                    ? `About ${p.qty.toFixed(2)} shares at ${formatCurrency(p.price)}`
+                    : `${p.qty} share${p.qty === 1 ? "" : "s"} at ${formatCurrency(p.price)}`}
+                  {` · ${formatPercent(p.weight)} of the amount`}
+                </Text>
+                {p.rationale ? <Text style={{ marginTop: 4 }}>{p.rationale}</Text> : null}
+                <Text variant="caption" tone="muted">AI confidence {formatPercent(p.confidence)}</Text>
+              </View>
+            ))}
+            {!result.picks.length ? (
+              <Text tone="muted" style={{ paddingHorizontal: 20 }}>
+                Nothing cleared the bar for this amount. Try more cash, fewer names, or dollar sizing.
+              </Text>
+            ) : null}
+          </Section>
+
+          <View style={{ paddingHorizontal: 20, marginTop: 16, gap: 8 }}>
+            <Totals label="Invested" value={formatCurrency(result.invested)} strong />
+            <Totals label="Stays in cash" value={formatCurrency(result.cash_remaining)} />
+            <Totals label="Tickers considered" value={String(result.considered)} />
+            {result.picks.length ? (
+              <Button
+                title="Review and approve"
+                subtitle="Adds these to your checklist. Nothing goes to the broker yet."
+                onPress={acceptPlan}
+                loading={accept.isPending}
+                style={{ marginTop: 8 }}
+              />
+            ) : null}
+            {accept.error ? (
+              <Text variant="label" tone="danger">
+                {(accept.error as any)?.response?.data?.detail ?? "Couldn't save the plan. Try again."}
+              </Text>
+            ) : null}
+          </View>
+
+          {result.passed.length ? (
+            <View style={{ marginTop: 20 }}>
+              <ListRow
+                title={`Considered and passed (${result.passed.length})`}
+                onPress={() => setShowPassed((s) => !s)}
+                chevron={false}
+                trailing={
+                  <Icon name={showPassed ? "chevronDown" : "chevronRight"} size={18} color={theme.colors.textMuted} />
+                }
+                accessibilityLabel={`${showPassed ? "Hide" : "Show"} ${result.passed.length} tickers considered and passed`}
+                divider={showPassed}
+              />
+              {showPassed
+                ? result.passed.map((p) => (
+                    <View key={`${p.symbol}-${p.action}`} style={{ paddingHorizontal: 20, paddingVertical: 8 }}>
+                      <Text style={{ fontWeight: "700" }}>
+                        {p.symbol} <Text variant="label" tone="muted">{p.action}</Text>
+                      </Text>
+                      <Text variant="label" tone="muted">{p.reason}</Text>
+                    </View>
+                  ))
+                : null}
+            </View>
+          ) : null}
+
+          <Text variant="caption" tone="muted" style={{ marginHorizontal: 20, marginTop: 24 }}>
+            {result.disclaimer}
+          </Text>
+        </>
+      ) : !plan.isPending ? (
+        <Text tone="muted" style={{ paddingHorizontal: 20, marginTop: 24 }}>
+          You get a specific list of buys, with the AI's reasoning for every name it picked and every one it passed on.
+        </Text>
+      ) : null}
+    </Screen>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  const theme = useTheme();
+function Totals({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
-    <View style={styles.row}>
-      <Text style={{ color: theme.colors.textMuted, fontSize: 13 }}>{label}</Text>
-      <Text style={{ color: theme.colors.text, fontSize: 13, fontWeight: "600" }}>{value}</Text>
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <Text tone="muted">{label}</Text>
+      <Text tabular style={strong ? { fontWeight: "700" } : undefined}>{value}</Text>
     </View>
   );
 }
 
-function Segment({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
+/** A bare spinner reads as "stuck" over several minutes, so name the stage. */
+function Working() {
   const theme = useTheme();
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const stage = seconds < 10 ? "Ranking candidates on trend and momentum" : "The AI committee is weighing the shortlist";
   return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.segment,
-        { backgroundColor: active ? theme.colors.primary : theme.colors.surfaceAlt },
-      ]}
-    >
-      <Text
-        style={{
-          color: active ? theme.colors.primaryText : theme.colors.text,
-          fontWeight: "600",
-          fontSize: 13,
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, marginTop: 24 }}>
+      <ActivityIndicator color={theme.colors.primary} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontWeight: "700" }}>{stage}</Text>
+        <Text variant="label" tone="muted" tabular>
+          {Math.floor(seconds / 60)}m {seconds % 60}s so far · usually 2 to 4 minutes. You can leave this screen.
+        </Text>
+      </View>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  h1: { fontSize: 28, fontWeight: "800" },
-  cardTitle: { fontSize: 16, fontWeight: "700" },
-  label: { fontSize: 13 },
-  input: {
-    marginTop: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    height: 44,
-    fontSize: 15,
-  },
-  segmentRow: { flexDirection: "row", gap: 8, marginTop: 10 },
-  segment: {
-    flex: 1,
-    height: 38,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  hint: { fontSize: 12, lineHeight: 17, marginTop: 8 },
-  note: { fontSize: 13, lineHeight: 19, marginTop: 6 },
-  pick: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, marginTop: 12 },
-  pickHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  symbol: { fontSize: 15, fontWeight: "700" },
-  value: { fontSize: 15, fontWeight: "700" },
-  totals: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 14, paddingTop: 10, gap: 6 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  meta: { fontSize: 11, lineHeight: 15 },
-});
