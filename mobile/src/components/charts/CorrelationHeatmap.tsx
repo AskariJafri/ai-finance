@@ -54,6 +54,8 @@ export function CorrelationHeatmap({
           {row.map((v, j) => (
             <View
               key={`${i}-${j}`}
+              accessible
+              accessibilityLabel={`${symbols[i]} and ${symbols[j]}: correlation ${v.toFixed(2)}`}
               style={[
                 styles.cell,
                 {
@@ -64,9 +66,11 @@ export function CorrelationHeatmap({
                 },
               ]}
             >
-              <Text style={[styles.value, { color: theme.colors.text }]}>
-                {v.toFixed(2)}
-              </Text>
+              {cell >= 40 ? (
+                <Text style={[styles.value, { color: theme.colors.text }]}>
+                  {v.toFixed(2)}
+                </Text>
+              ) : null}
             </View>
           ))}
         </View>
@@ -76,11 +80,11 @@ export function CorrelationHeatmap({
 }
 
 const styles = StyleSheet.create({
-  axis: { fontSize: 11, textAlign: "center" },
+  axis: { fontSize: 12, textAlign: "center" },
   cell: {
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
   },
-  value: { fontSize: 10, fontWeight: "600" },
+  value: { fontSize: 12, fontWeight: "600" },
 });

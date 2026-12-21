@@ -23,11 +23,10 @@ export function ScenariosScreen() {
   const explainers = useExplainers().data ?? {};
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <View style={styles.headerRow}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Stress Test</Text>
         <Pressable onPress={() => setShowExplainer(true)} hitSlop={8}>
-          <Text style={{ color: theme.colors.primary, fontSize: 13 }}>What is this? ⓘ</Text>
+          <Text style={{ color: theme.colors.primary, fontSize: 13 }}>How this works</Text>
         </Pressable>
       </View>
 
@@ -97,10 +96,10 @@ export function ScenariosScreen() {
                           </Text>
                         </View>
                       ))}
-                      <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>
+                      <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
                         {s.index_recovery.note}
                       </Text>
-                      <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>
+                      <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
                         Source: {s.source}. First-order estimate.
                       </Text>
                     </View>
@@ -141,5 +140,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   name: { fontSize: 15, fontWeight: "700" },
   positionRow: { flexDirection: "row", justifyContent: "space-between" },
-  meta: { fontSize: 11, lineHeight: 15, textAlign: "center", paddingBottom: 8 },
+  meta: { fontSize: 12, lineHeight: 15, textAlign: "center", paddingBottom: 8 },
 });

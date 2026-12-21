@@ -38,9 +38,8 @@ export function ProjectionsScreen() {
   const result = projection.data;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Projections</Text>
 
         <Card>
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>Horizon</Text>
@@ -52,7 +51,7 @@ export function ProjectionsScreen() {
           <View style={styles.methodRow}>
             <Text style={[styles.label, { color: theme.colors.textMuted }]}>Method</Text>
             <Pressable onPress={() => setExplainerKey(method)} hitSlop={8}>
-              <Text style={{ color: theme.colors.primary, fontSize: 12 }}>What's this? ⓘ</Text>
+              <Text style={{ color: theme.colors.primary, fontSize: 12 }}>How this works</Text>
             </Pressable>
           </View>
           <View style={styles.segmentRow}>
@@ -104,7 +103,7 @@ export function ProjectionsScreen() {
               />
               <Pressable onPress={() => setExplainerKey("fan_chart")} hitSlop={8}>
                 <Text style={{ color: theme.colors.primary, fontSize: 12, marginTop: 8 }}>
-                  How do I read this? ⓘ
+                  How to read this
                 </Text>
               </Pressable>
             </Card>
@@ -202,5 +201,5 @@ const styles = StyleSheet.create({
   },
   probValue: { fontSize: 30, fontWeight: "800", marginVertical: 6 },
   framing: { fontSize: 12, fontStyle: "italic", marginTop: 10 },
-  meta: { fontSize: 11, lineHeight: 15 },
+  meta: { fontSize: 12, lineHeight: 15 },
 });

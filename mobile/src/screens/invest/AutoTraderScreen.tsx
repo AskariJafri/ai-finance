@@ -40,9 +40,8 @@ export function AutoTraderScreen() {
   const decisions: AutoTradeDecision[] = lastRun?.decisions ?? [];
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Auto-Trader</Text>
         <Text style={[styles.sub, { color: theme.colors.textMuted }]}>
           A disciplined, rules-based scan of your watch list and everything you
           already hold. It writes suggestions into your trade checklist — it
@@ -62,7 +61,7 @@ export function AutoTraderScreen() {
                   { backgroundColor: live ? theme.colors.negative : theme.colors.surfaceAlt },
                 ]}
               >
-                <Text style={{ color: live ? "#fff" : theme.colors.textMuted, fontWeight: "700", fontSize: 12 }}>
+                <Text style={{ color: live ? theme.colors.primaryText : theme.colors.textMuted, fontWeight: "700", fontSize: 12 }}>
                   {live
                     ? "ARMED — writes to your trade checklist"
                     : cfg.enabled
@@ -125,7 +124,7 @@ export function AutoTraderScreen() {
                     </Text>
                     <Text style={{ color: theme.colors.textMuted, fontSize: 12, flex: 1 }}>
                       {d.reason}
-                      {d.executed ? "  ✓" : ""}
+                      {d.executed ? " · placed" : ""}
                     </Text>
                   </View>
                 ))}
@@ -202,5 +201,5 @@ const styles = StyleSheet.create({
   },
   decRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 5 },
   histRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 6 },
-  disclaimer: { fontSize: 11, lineHeight: 15, textAlign: "center", paddingBottom: 8 },
+  disclaimer: { fontSize: 12, lineHeight: 15, textAlign: "center", paddingBottom: 8 },
 });

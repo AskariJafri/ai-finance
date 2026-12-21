@@ -88,7 +88,7 @@ export function FanChart({
           </Text>
         </View>
       </View>
-      <Text style={{ color: theme.colors.textMuted, fontSize: 11, marginTop: 6 }}>
+      <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 6 }}>
         Dashed line = today's value ({formatCurrency(startValue)}). Shaded bands
         hold 50% (dark) and 90% (light) of simulated outcomes.
       </Text>
@@ -98,5 +98,5 @@ export function FanChart({
 
 const styles = StyleSheet.create({
   edgeLabels: { justifyContent: "space-around", paddingLeft: 6, width: 110 },
-  edge: { fontSize: 11 },
+  edge: { fontSize: 12 },
 });

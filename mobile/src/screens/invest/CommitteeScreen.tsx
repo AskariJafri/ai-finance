@@ -59,9 +59,8 @@ export function CommitteeScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>AI Committee</Text>
         <Text style={[styles.sub, { color: theme.colors.textMuted }]}>
           A panel of AI analysts debate a stock over its real price data, and a CIO
           gives a verdict: Buy, Skip, or Hold. Educational — not advice.
@@ -194,5 +193,5 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingVertical: 8,
   },
-  disclaimer: { fontSize: 11, lineHeight: 15, textAlign: "center" },
+  disclaimer: { fontSize: 12, lineHeight: 15, textAlign: "center" },
 });

@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { Icon } from "../../ui/Icon";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -73,9 +74,8 @@ export function HoldingsScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Holdings</Text>
 
         <Card>
           <Text style={[styles.cardTitle, { color: theme.colors.text }]}>Add a holding</Text>
@@ -89,7 +89,7 @@ export function HoldingsScreen() {
           <Field label="Ticker" value={symbol} onChange={setSymbol} onBlur={check} caps />
           {lookup.data ? (
             <Text style={{ color: theme.colors.positive, fontSize: 13, marginTop: 6 }}>
-              ✓ {lookup.data.name ?? lookup.data.symbol} —{" "}
+              Found: {lookup.data.name ?? lookup.data.symbol} —{" "}
               {formatCurrency(lookup.data.price, lookup.data.currency)}{" "}
               {lookup.data.currency}
             </Text>
@@ -193,12 +193,12 @@ export function HoldingsScreen() {
                           pct={pos.unrealized_pl_pct}
                           style={{ fontSize: 12 }}
                         />
-                        <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>
+                        <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
                           day{" "}
                           <PnlText
                             amount={pos.day_pl}
                             pct={pos.day_change_pct}
-                            style={{ fontSize: 11 }}
+                            style={{ fontSize: 12 }}
                           />
                         </Text>
                       </>
@@ -229,10 +229,12 @@ export function HoldingsScreen() {
                             },
                           ])
                     }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${h.symbol}`}
                     hitSlop={10}
                     style={{ marginLeft: 12 }}
                   >
-                    <Text style={{ color: theme.colors.danger, fontSize: 16 }}>✕</Text>
+                    <Icon name="close" size={18} color={theme.colors.danger} strokeWidth={2.2} />
                   </Pressable>
                 </View>
               );

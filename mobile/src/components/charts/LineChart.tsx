@@ -107,7 +107,7 @@ export function LineChart({
 
 const styles = StyleSheet.create({
   yLabels: { justifyContent: "space-between", paddingLeft: 6, paddingVertical: 2 },
-  yLabel: { fontSize: 10 },
+  yLabel: { fontSize: 12 },
   legendRow: { flexDirection: "row", gap: 14, marginTop: 8 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   legendDot: { width: 9, height: 9, borderRadius: 5 },

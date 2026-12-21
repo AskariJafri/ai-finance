@@ -6,6 +6,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { Icon } from "../../ui/Icon";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -133,12 +134,11 @@ export function RebalanceScreen() {
   const pastOrders = (proposed.data ?? []).filter((o) => o.status !== "proposed").slice(0, 10);
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         <View style={styles.headerRow}>
-          <Text style={[styles.h1, { color: theme.colors.text }]}>Rebalance</Text>
           <Pressable onPress={() => setShowExplainer(true)} hitSlop={8}>
-            <Text style={{ color: theme.colors.primary, fontSize: 13 }}>What is this? ⓘ</Text>
+            <Text style={{ color: theme.colors.primary, fontSize: 13 }}>How this works</Text>
           </Pressable>
         </View>
 
@@ -172,9 +172,11 @@ export function RebalanceScreen() {
               <Text style={{ color: theme.colors.textMuted }}>%</Text>
               <Pressable
                 onPress={() => setRows((prev) => prev.filter((_, j) => j !== i))}
-                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${row.symbol || "this row"}`}
+                hitSlop={12}
               >
-                <Text style={{ color: theme.colors.danger, fontSize: 16 }}>✕</Text>
+                <Icon name="close" size={18} color={theme.colors.danger} strokeWidth={2.2} />
               </Pressable>
             </View>
           ))}
@@ -191,7 +193,7 @@ export function RebalanceScreen() {
               fontWeight: "600",
             }}
           >
-            Total: {total}% {valid ? "✓" : "(must equal 100%)"}
+            Total: {total}%{valid ? "" : ". Must add up to 100%"}
           </Text>
           <Button
             title="Save targets"

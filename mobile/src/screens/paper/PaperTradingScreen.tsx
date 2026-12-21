@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { Tag } from "../../ui/Feedback";
 import { Text, TextInput } from "../../ui/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -52,7 +53,7 @@ export function PaperTradingScreen() {
   const pending = buy.isPending || sell.isPending;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14 }}
         refreshControl={
@@ -63,11 +64,15 @@ export function PaperTradingScreen() {
           />
         }
       >
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Paper Trading</Text>
+
+        {/* Said before anything else, so a paper figure can't pass for a real one. */}
+        <View style={{ alignSelf: "flex-start" }}>
+          <Tag tone="sim">Simulated money</Tag>
+        </View>
 
         <Card>
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>
-            Paper equity (CAD)
+            Practice account value (CAD)
           </Text>
           <Text style={[styles.hero, { color: theme.colors.text }]}>
             {formatCurrency(acct?.equity ?? 0)}
@@ -126,7 +131,7 @@ export function PaperTradingScreen() {
                   <Text style={{ color: theme.colors.text, fontWeight: "700" }}>
                     {p.symbol}
                     {p.opened_by === "autotrader" ? (
-                      <Text style={{ color: theme.colors.primary, fontSize: 11 }}>  🤖 bot</Text>
+                      <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: "400" }}>  · auto-trader</Text>
                     ) : null}
                   </Text>
                   <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>
@@ -160,7 +165,7 @@ export function PaperTradingScreen() {
                   {t.qty} {t.symbol} @ {formatCurrency(t.price)}
                 </Text>
                 {t.source === "autotrader" ? (
-                  <Text style={{ color: theme.colors.primary, fontSize: 11 }}>🤖</Text>
+                  <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>auto-trader</Text>
                 ) : null}
               </View>
             ))}
@@ -194,5 +199,5 @@ const styles = StyleSheet.create({
   input: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, height: 44, fontSize: 14 },
   posRow: { flexDirection: "row", alignItems: "center", marginTop: 12 },
   tradeRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
-  disclaimer: { fontSize: 11, lineHeight: 15, textAlign: "center", paddingBottom: 8 },
+  disclaimer: { fontSize: 12, lineHeight: 15, textAlign: "center", paddingBottom: 8 },
 });

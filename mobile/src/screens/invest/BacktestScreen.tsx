@@ -60,9 +60,8 @@ export function BacktestScreen() {
   const dca = strategy === "dca" ? dcaPlan.data : undefined;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={[styles.h1, { color: theme.colors.text }]}>Backtest</Text>
 
         <Card>
           <View style={styles.segmentRow}>
@@ -97,7 +96,7 @@ export function BacktestScreen() {
             <Field label="Monthly amount (USD)" value={monthly} onChange={setMonthly} numeric />
           ) : null}
           {result?.data_start ? (
-            <Text style={{ color: theme.colors.textMuted, fontSize: 11, marginTop: 6 }}>
+            <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 6 }}>
               Price history for these symbols starts {result.data_start} — earlier
               dates are clamped. Canadian tickers need “.TO” (e.g. VFV.TO).
             </Text>
@@ -257,5 +256,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  meta: { fontSize: 11, lineHeight: 15 },
+  meta: { fontSize: 12, lineHeight: 15 },
 });

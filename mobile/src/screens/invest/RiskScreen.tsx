@@ -27,8 +27,7 @@ export function RiskScreen() {
   const p = data?.portfolio;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
-      <Text style={[styles.h1, { color: theme.colors.text }]}>Risk</Text>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
 
       <View style={styles.segmentRow}>
         {WINDOWS.map((w) => (
@@ -138,7 +137,7 @@ export function RiskScreen() {
                 symbols={data.correlation.symbols}
                 matrix={data.correlation.matrix}
               />
-              <Text style={{ color: theme.colors.textMuted, fontSize: 11, marginTop: 10 }}>
+              <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 10 }}>
                 Amber = move together, blue = move opposite. Above 0.8 everywhere
                 means one bet in several names.
               </Text>
@@ -201,8 +200,8 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   cardTitle: { fontSize: 16, fontWeight: "700" },
   tableHeader: { flexDirection: "row", marginTop: 12, paddingBottom: 6 },
-  th: { flex: 1, fontSize: 11, fontWeight: "600" },
+  th: { flex: 1, fontSize: 12, fontWeight: "600" },
   tableRow: { flexDirection: "row", paddingVertical: 6 },
   td: { flex: 1, fontSize: 13 },
-  meta: { fontSize: 11, lineHeight: 15 },
+  meta: { fontSize: 12, lineHeight: 15 },
 });

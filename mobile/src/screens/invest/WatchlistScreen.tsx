@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { Icon } from "../../ui/Icon";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAddWatch, useRemoveWatch, useWatchlist } from "../../api/hooks";
@@ -49,8 +50,7 @@ export function WatchlistScreen() {
     ]);
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
-      <Text style={[styles.h1, { color: theme.colors.text }]}>Watchlist</Text>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
 
       <View style={styles.addRow}>
         <TextInput
@@ -147,10 +147,12 @@ export function WatchlistScreen() {
 
                     <Pressable
                       onPress={() => confirmRemove(it.id, it.symbol)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${it.symbol} from watchlist`}
                       hitSlop={10}
                       style={{ marginLeft: 14 }}
                     >
-                      <Text style={{ color: theme.colors.danger, fontSize: 16 }}>✕</Text>
+                      <Icon name="close" size={18} color={theme.colors.danger} strokeWidth={2.2} />
                     </Pressable>
                   </View>
                 </Card>
@@ -184,5 +186,5 @@ const styles = StyleSheet.create({
   // Everything except the remove button opens the candle chart.
   rowMain: { flex: 1, flexDirection: "row", alignItems: "center" },
   symbol: { fontSize: 16, fontWeight: "700" },
-  note: { fontSize: 11, lineHeight: 15, marginTop: 6, paddingBottom: 8 },
+  note: { fontSize: 12, lineHeight: 15, marginTop: 6, paddingBottom: 8 },
 });

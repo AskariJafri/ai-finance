@@ -166,7 +166,7 @@ export function SymbolChartScreen() {
           ) : null}
         </Card>
 
-        <Text style={{ color: theme.colors.textMuted, fontSize: 11, lineHeight: 16 }}>
+        <Text style={{ color: theme.colors.textMuted, fontSize: 12, lineHeight: 16 }}>
           {data?.delayed
             ? "Prices are delayed, not live — this free market feed typically lags the exchange by around 15 minutes (crypto is close to real time). Updates about once a minute while this screen is open."
             : "Updates about once a minute while this screen is open."}
@@ -177,14 +177,14 @@ export function SymbolChartScreen() {
           <Text style={{ color: theme.colors.text, fontSize: 16, fontWeight: "700" }}>
             Live chart
           </Text>
-          <Text style={{ color: theme.colors.textMuted, fontSize: 11, marginTop: 2, marginBottom: 10 }}>
+          <Text style={{ color: theme.colors.textMuted, fontSize: 12, marginTop: 2, marginBottom: 10 }}>
             Streaming from TradingView. For viewing only — plans are priced from
             your brokerage's live quote where linked.
           </Text>
           {symbol ? <TradingViewChart symbol={symbol} /> : null}
         </Card>
         {data?.disclaimer ? (
-          <Text style={{ color: theme.colors.textMuted, fontSize: 11, lineHeight: 16 }}>
+          <Text style={{ color: theme.colors.textMuted, fontSize: 12, lineHeight: 16 }}>
             {data.disclaimer}
           </Text>
         ) : null}
@@ -205,7 +205,7 @@ function Ohlc({
   const theme = useTheme();
   return (
     <View style={{ flex: 1 }}>
-      <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{label}</Text>
+      <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{label}</Text>
       <Text style={{ color: theme.colors.text, fontSize: 13, fontWeight: "600" }}>
         {formatCurrency(value, currency ?? "USD")}
       </Text>
