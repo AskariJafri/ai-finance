@@ -5,10 +5,9 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { Text, TextInput } from "../../ui/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {

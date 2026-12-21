@@ -1,8 +1,13 @@
 import { ReactNode } from "react";
-import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
+import { StyleProp, View, ViewStyle } from "react-native";
 
 import { useTheme } from "../theme";
 
+/**
+ * A separate object you act on — a proposed order, a suggestion. Not a
+ * layout device: sections of a screen are separated by space, not boxes,
+ * and cards never nest. One hairline, no shadow.
+ */
 export function Card({
   children,
   style,
@@ -14,12 +19,12 @@ export function Card({
   return (
     <View
       style={[
-        styles.card,
         {
           backgroundColor: theme.colors.surface,
           borderColor: theme.colors.border,
+          borderWidth: 1,
           borderRadius: theme.radius.lg,
-          padding: theme.spacing(2),
+          padding: 16,
         },
         style,
       ]}
@@ -28,14 +33,3 @@ export function Card({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
-  },
-});

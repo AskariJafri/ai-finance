@@ -1,4 +1,7 @@
-import { ActivityIndicator, Text } from "react-native";
+import {
+  ActivityIndicator,
+} from "react-native";
+import { Text } from "../ui/Text";
 
 import { useBudgetRule } from "../api/hooks";
 import { Card } from "./Card";

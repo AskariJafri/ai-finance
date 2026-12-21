@@ -6,10 +6,10 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   useWindowDimensions,
 } from "react-native";
+import { Text } from "../../ui/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useCandles } from "../../api/hooks";

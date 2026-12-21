@@ -1,4 +1,8 @@
-import { StyleSheet, Text, View } from "react-native";
+import {
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../../ui/Text";
 import Svg, { Line, Path } from "react-native-svg";
 
 import { useTheme } from "../../theme";

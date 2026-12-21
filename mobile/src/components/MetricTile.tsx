@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../ui/Text";
 
 import { Explainer } from "../api/types";
 import { Card } from "./Card";

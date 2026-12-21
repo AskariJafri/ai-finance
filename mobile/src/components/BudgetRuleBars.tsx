@@ -1,4 +1,8 @@
-import { StyleSheet, Text, View } from "react-native";
+import {
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../ui/Text";
 
 import { BucketStat, BudgetRuleReport } from "../api/types";
 import { useTheme } from "../theme";

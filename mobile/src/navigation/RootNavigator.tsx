@@ -6,7 +6,11 @@ import {
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useEffect } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  View,
+} from "react-native";
+import { Text } from "../ui/Text";
 
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { AuthScreen } from "../screens/AuthScreen";

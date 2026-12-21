@@ -1,4 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../ui/Text";
 import Svg, { Rect } from "react-native-svg";
 
 import { MonthReport } from "../api/types";
