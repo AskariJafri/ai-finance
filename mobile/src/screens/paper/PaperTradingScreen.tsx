@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Tag } from "../../ui/Feedback";
 import { Text, TextInput } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -55,7 +56,7 @@ export function PaperTradingScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 14 }}
+        contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}
         refreshControl={
           <RefreshControl
             refreshing={portfolio.isRefetching}

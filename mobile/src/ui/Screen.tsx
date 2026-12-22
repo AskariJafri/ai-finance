@@ -23,6 +23,12 @@ import { Text } from "./Text";
  * `hero` puts content in the evergreen field that runs up behind the status
  * bar; the status bar turns light while the screen is focused.
  */
+/**
+ * On a wide browser window, keep content at a phone-to-tablet measure instead
+ * of stretching rows and buttons edge to edge. The hero field still bleeds.
+ */
+export const CAP: ViewStyle = { width: "100%", maxWidth: 720, alignSelf: "center" };
+
 export function Screen({
   title,
   subtitle,
@@ -101,7 +107,6 @@ export function Screen({
           style={{
             backgroundColor: theme.colors.field,
             paddingTop: insets.top + 4,
-            paddingHorizontal: 20,
             paddingBottom: 28,
           }}
         >
@@ -117,11 +122,11 @@ export function Screen({
               backgroundColor: theme.colors.field,
             }}
           />
-          {hero}
+          <View style={[CAP, { paddingHorizontal: 20 }]}>{hero}</View>
         </View>
       ) : null}
-      {header}
-      <View style={[{ paddingBottom: 40 }, contentStyle]}>{children}</View>
+      <View style={CAP}>{header}</View>
+      <View style={[CAP, { paddingBottom: 40 }, contentStyle]}>{children}</View>
     </>
   );
 

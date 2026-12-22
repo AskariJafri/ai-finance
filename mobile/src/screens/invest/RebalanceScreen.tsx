@@ -6,6 +6,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { Icon } from "../../ui/Icon";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -135,7 +136,7 @@ export function RebalanceScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => setShowExplainer(true)} hitSlop={8}>
             <Text style={{ color: theme.colors.primary, fontSize: 13 }}>How this works</Text>

@@ -67,7 +67,7 @@ function HomeStack() {
   const header = useStackHeader();
   return (
     <HomeNav.Navigator screenOptions={header}>
-      <HomeNav.Screen name="Dashboard" component={DashboardScreen} options={{ headerShown: false }} />
+      <HomeNav.Screen name="Dashboard" component={DashboardScreen} options={{ headerShown: false, title: "Home" }} />
       <HomeNav.Screen name="Insights" component={InsightsScreen} options={{ title: "Monthly report" }} />
     </HomeNav.Navigator>
   );
@@ -81,7 +81,7 @@ function InvestStack() {
       <InvestNav.Screen
         name="InvestHome"
         component={InvestHomeScreen}
-        options={{ headerShown: false }}
+        options={{ headerShown: false, title: "Invest" }}
       />
       <InvestNav.Screen
         name="Holdings"

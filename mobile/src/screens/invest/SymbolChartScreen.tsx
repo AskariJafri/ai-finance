@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Text } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useCandles } from "../../api/hooks";
@@ -69,7 +70,7 @@ export function SymbolChartScreen() {
       edges={["bottom"]}
     >
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 14 }}
+        contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}

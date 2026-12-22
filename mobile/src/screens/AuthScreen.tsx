@@ -19,6 +19,7 @@ export function AuthScreen() {
   const register = useRegister();
   const pending = login.isPending || register.isPending;
   const failed = mode === "login" ? login.isError : register.isError;
+  const failure = serverReason(mode === "login" ? login.error : register.error);
 
   // Server URL is configurable before sign-in so the installed app can point
   // at any backend without a rebuild. Mirrors Settings.
@@ -68,7 +69,7 @@ export function AuthScreen() {
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: insets.bottom + 24, gap: 16 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: insets.bottom + 24, gap: 16, width: "100%", maxWidth: 480, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
           <Text variant="heading">{mode === "login" ? "Sign in" : "Create your account"}</Text>
 
           {mode === "register" && (
@@ -127,9 +128,10 @@ export function AuthScreen() {
 
           {failed ? (
             <Text tone="danger" accessibilityLiveRegion="polite">
-              {mode === "login"
-                ? "That email and password don't match. Try again."
-                : "Couldn't create the account. That email may already be registered."}
+              {failure ??
+                (mode === "login"
+                  ? "That email and password don't match. Try again."
+                  : "Couldn't create the account. That email may already be registered.")}
             </Text>
           ) : null}
 
@@ -181,6 +183,25 @@ export function AuthScreen() {
       </KeyboardAvoidingView>
     </View>
   );
+}
+
+/**
+ * The server's own reason, when it gave one we can show: a 422 names the
+ * field at fault, which beats guessing "already registered". No response at
+ * all means the server wasn't reached, which is a different fix.
+ */
+function serverReason(error: unknown): string | null {
+  const e = error as any;
+  if (!e) return null;
+  if (e.response == null && (e.code === "ERR_NETWORK" || e.message === "Network Error")) {
+    return "Couldn't reach the server. Check your connection and try again.";
+  }
+  const detail = e.response?.data?.detail;
+  if (Array.isArray(detail) && detail[0]?.msg) {
+    const msg = String(detail[0].msg).replace(/^value is not a valid email address: /, "");
+    return detail[0].loc?.includes("email") ? `That email won't work. ${msg}` : msg;
+  }
+  return null;
 }
 
 function Labelled({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {

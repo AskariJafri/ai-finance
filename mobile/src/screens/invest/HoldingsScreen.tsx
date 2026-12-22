@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { Icon } from "../../ui/Icon";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -75,7 +76,7 @@ export function HoldingsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
 
         <Card>
           <Text style={[styles.cardTitle, { color: theme.colors.text }]}>Add a holding</Text>

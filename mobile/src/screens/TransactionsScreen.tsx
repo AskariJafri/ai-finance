@@ -12,6 +12,7 @@ import {
 import { Transaction } from "../api/types";
 import { TransactionRow } from "../components/TransactionRow";
 import { useTheme } from "../theme";
+import { CAP } from "../ui/Screen";
 import {
   Button,
   Chip,
@@ -245,6 +246,7 @@ export function TransactionsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background, paddingTop: insets.top }}>
+      <View style={[CAP, { flex: 1 }]}>
       {isLoading ? (
         <>
           {header}
@@ -301,6 +303,7 @@ export function TransactionsScreen() {
           )}
         />
       )}
+      </View>
 
       <Sheet
         visible={!!editing && !creating}

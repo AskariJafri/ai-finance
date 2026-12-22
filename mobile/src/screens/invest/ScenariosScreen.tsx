@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useExplainers, useScenarios } from "../../api/hooks";
@@ -42,7 +43,7 @@ export function ScenariosScreen() {
           </Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 12 }}>
           {data.map((s) => {
             const open = expanded === s.key;
             return (

@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 
@@ -28,6 +29,7 @@ import { formatCurrency, formatPercent } from "../utils/format";
 
 /** The monthly report: opened from Home. */
 export function InsightsScreen() {
+  const navigation = useNavigation<any>();
   const report = useMonthlyReport(6);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [editingIncome, setEditingIncome] = useState(false);
@@ -59,6 +61,8 @@ export function InsightsScreen() {
         <EmptyState
           title="No months to report yet"
           body="Once a bank is connected and transactions have synced, each month's report shows up here."
+          action="Connect a bank"
+          onAction={() => navigation.navigate("LinkBank")}
         />
       </Screen>
     );

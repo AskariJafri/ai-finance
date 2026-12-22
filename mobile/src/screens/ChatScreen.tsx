@@ -20,6 +20,7 @@ import {
 } from "../api/hooks";
 import { ChatMessage, ChatSuggestion } from "../api/types";
 import { useTheme } from "../theme";
+import { CAP } from "../ui/Screen";
 import { Group, GroupRow, Icon, IconButton, Section, Sheet, Skeleton, Text, TextInput } from "../ui";
 
 export function ChatScreen() {
@@ -76,6 +77,7 @@ export function ChatScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["top"]}>
+      <View style={[CAP, { flex: 1 }]}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 20, paddingRight: 8, paddingTop: 8 }}>
         <View style={{ flex: 1 }}>
           <Text variant="title" accessibilityRole="header">Ask</Text>
@@ -177,6 +179,7 @@ export function ChatScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      </View>
 
       <HistorySheet
         visible={historyOpen}

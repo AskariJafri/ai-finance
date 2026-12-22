@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -60,7 +61,7 @@ export function CommitteeScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
         <Text style={[styles.sub, { color: theme.colors.textMuted }]}>
           A panel of AI analysts debate a stock over its real price data, and a CIO
           gives a verdict: Buy, Skip, or Hold. Educational — not advice.

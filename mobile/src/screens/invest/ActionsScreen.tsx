@@ -17,6 +17,7 @@ import {
   Banner,
   Button,
   Chip,
+  EmptyState,
   Screen,
   Section,
   Segmented,
@@ -198,6 +199,22 @@ export function ActionsScreen() {
       </View>
     </View>
   );
+
+  // A plan reviews holdings; with none, the useful next step is adding some.
+  if (portfolio.data && !portfolio.data.connected && !result && !building) {
+    return (
+      <Screen edgesTop={false}>
+        <EmptyState
+          title="Add your holdings first"
+          body="The plan reviews what you own and suggests what to trim, hold or add. Link your brokerage or enter holdings by hand."
+          action="Add holdings"
+          onAction={() => navigation.navigate("Holdings")}
+          secondary="Invest new cash instead"
+          onSecondary={() => navigation.navigate("DeployCash")}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen edgesTop={false}>

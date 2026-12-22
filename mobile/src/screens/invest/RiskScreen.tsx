@@ -7,6 +7,8 @@ import {
   View,
 } from "react-native";
 import { Text } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
+import { Segmented } from "../../ui/Feedback";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useExplainers, useRiskMetrics } from "../../api/hooks";
@@ -29,29 +31,12 @@ export function RiskScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
 
-      <View style={styles.segmentRow}>
-        {WINDOWS.map((w) => (
-          <Pressable
-            key={w}
-            onPress={() => setWindow(w)}
-            style={[
-              styles.segment,
-              {
-                backgroundColor:
-                  window === w ? theme.colors.primary : theme.colors.surfaceAlt,
-              },
-            ]}
-          >
-            <Text
-              style={{
-                color: window === w ? theme.colors.primaryText : theme.colors.text,
-                fontWeight: "600",
-              }}
-            >
-              {w}
-            </Text>
-          </Pressable>
-        ))}
+      <View style={[CAP, { paddingHorizontal: 16, paddingTop: 12 }]}>
+        <Segmented
+          options={WINDOWS.map((w) => ({ value: w, label: w === "max" ? "All" : w.replace("y", " yr") }))}
+          value={window}
+          onChange={setWindow}
+        />
       </View>
 
       {isLoading ? (
@@ -66,7 +51,7 @@ export function RiskScreen() {
           </Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+        <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
           <View style={styles.grid}>
             <MetricTile
               label="Volatility"

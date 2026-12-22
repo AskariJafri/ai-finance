@@ -258,7 +258,7 @@ export function Segmented<T extends string>({
   const theme = useTheme();
   return (
     <View
-      accessibilityRole="tablist"
+      accessibilityRole="radiogroup"
       style={[
         { flexDirection: "row", backgroundColor: theme.colors.surfaceAlt, borderRadius: 10, padding: 3 },
         style,
@@ -270,15 +270,20 @@ export function Segmented<T extends string>({
           <Pressable
             key={o.value}
             onPress={() => onChange(o.value)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
+            // One choice from a set: a radio, not a tab.
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
             style={{
               flex: 1,
-              minHeight: 36,
+              minHeight: 40,
               alignItems: "center",
               justifyContent: "center",
               borderRadius: 8,
-              backgroundColor: on ? theme.colors.surface : "transparent",
+              borderWidth: 1,
+              // In dark mode "surface" is darker than the track and reads as
+              // pressed-in; lift the selection instead, in both themes.
+              borderColor: on ? theme.colors.borderStrong : "transparent",
+              backgroundColor: on ? (theme.dark ? theme.colors.borderStrong : theme.colors.surface) : "transparent",
             }}
           >
             <Text variant="label" style={{ fontWeight: on ? "700" : "500", color: on ? theme.colors.text : theme.colors.textMuted }}>

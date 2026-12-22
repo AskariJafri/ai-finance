@@ -166,13 +166,21 @@ export function InvestHomeScreen() {
           placeholder="No prior close yet"
           onField
         />
-        <Change
-          amount={acct?.unrealized_pl}
-          pct={acct?.unrealized_pl_pct}
-          suffix={`all time on ${formatCurrency(acct?.cost_basis ?? 0)} invested`}
-          onField
-          style={{ color: theme.colors.fieldBody }}
-        />
+        {/* No cost basis means no gain to report: "+100% on $0 invested" is
+            a made-up number, so ask for the cost instead. */}
+        {(acct?.cost_basis ?? 0) > 0 ? (
+          <Change
+            amount={acct?.unrealized_pl}
+            pct={acct?.unrealized_pl_pct}
+            suffix={`all time on ${formatCurrency(acct!.cost_basis)} invested`}
+            onField
+            style={{ color: theme.colors.fieldBody }}
+          />
+        ) : (
+          <Text variant="label" style={{ color: theme.colors.fieldMuted }}>
+            Add what you paid in Holdings to see your all-time gain
+          </Text>
+        )}
       </View>
     </View>
   );
@@ -230,7 +238,11 @@ export function InvestHomeScreen() {
         {acct ? (
           <ListRow
             title="Cash"
-            subtitle={data.usd_cad_rate ? `USD converted at ${data.usd_cad_rate.toFixed(2)}` : undefined}
+            subtitle={
+              data.usd_cad_rate && data.positions.some((p) => p.currency === "USD")
+                ? `US holdings converted at ${data.usd_cad_rate.toFixed(2)} CAD per USD`
+                : undefined
+            }
             value={formatCurrency(acct.cash)}
             divider={false}
           />

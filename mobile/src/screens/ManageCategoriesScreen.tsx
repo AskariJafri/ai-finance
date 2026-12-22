@@ -6,6 +6,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../ui/Text";
+import { CAP } from "../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -106,7 +107,7 @@ export function ManageCategoriesScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={["bottom"]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
         {isLoading ? null : (
           <>
             <Pressable

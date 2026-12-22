@@ -6,6 +6,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useExplainers, useProjection } from "../../api/hooks";
@@ -39,7 +40,7 @@ export function ProjectionsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
 
         <Card>
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>Horizon</Text>

@@ -139,17 +139,22 @@ export function DashboardScreen() {
       </View>
       {isLoading ? (
         <View style={{ height: 50, width: "60%", borderRadius: 10, backgroundColor: "rgba(255,255,255,0.12)", marginTop: 4 }} />
+      ) : !data ? (
+        // Never print $0.00 for "couldn't load": it reads as a real balance.
+        <Text style={{ color: theme.colors.fieldText, fontSize: 44, lineHeight: 50, fontWeight: "700" }} accessibilityLabel="Net worth unavailable">
+          —
+        </Text>
       ) : (
         <HeroFigure
-          amount={data?.total_balance ?? 0}
+          amount={data.total_balance}
           color={theme.colors.fieldText}
           centsColor={theme.colors.fieldMuted}
         />
       )}
-      {data ? (
+      {hasData ? (
         <Text style={{ color: theme.colors.fieldBody, marginTop: 8 }}>
-          {formatCurrency(data.cash_balance)} in cash
-          {data.credit_balance > 0 ? `, less ${formatCurrency(data.credit_balance)} owed on cards and loans.` : ", nothing owed."}
+          {formatCurrency(data!.cash_balance)} in cash
+          {data!.credit_balance > 0 ? `, less ${formatCurrency(data!.credit_balance)} owed on cards and loans.` : ", nothing owed."}
         </Text>
       ) : null}
     </View>

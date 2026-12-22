@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { Icon } from "../../ui/Icon";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -81,7 +82,7 @@ export function WatchlistScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 10 }}
+          contentContainerStyle={{ ...CAP, padding: 16, paddingTop: 4, gap: 10 }}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}

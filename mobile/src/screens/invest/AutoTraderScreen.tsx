@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "../../ui/Text";
+import { CAP } from "../../ui/Screen";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -41,7 +42,7 @@ export function AutoTraderScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={[]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ ...CAP, padding: 16, gap: 14 }}>
         <Text style={[styles.sub, { color: theme.colors.textMuted }]}>
           A disciplined, rules-based scan of your watch list and everything you
           already hold. It writes suggestions into your trade checklist — it
