@@ -7,3 +7,6 @@ tests/
 *.db
 .env
 *.egg-info/
+# Local agent tooling (symlinks break the build context, and none of it belongs in the image).
+.claude/
+.agents/
