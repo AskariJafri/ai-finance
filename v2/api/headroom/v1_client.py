@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from headroom.config import settings
 from headroom.db import now
-from headroom.errors import AppError, Unauthorized, V1SignInNeeded, V1Unavailable
+from headroom.errors import AppError, Unauthorized, V1Crashed, V1SignInNeeded, V1Unavailable
 from headroom.http import get_http
 from headroom.models import V1Credential
 from headroom.security import decrypt, encrypt
@@ -49,7 +49,9 @@ async def raw(
         )
     except httpx.HTTPError as exc:
         raise V1Unavailable("The account service is not responding. Try again shortly.") from exc
-    if resp.status_code >= 500:
+    if resp.status_code == 500:
+        raise V1Crashed("The account service had a problem. Try again shortly.")
+    if resp.status_code > 500:
         raise V1Unavailable("The account service had a problem. Try again shortly.")
     return resp
 

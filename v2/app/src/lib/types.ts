@@ -8,13 +8,14 @@ export type Today = {
   forecast: Point[]; events: { date: string; cents: number; label: string; kind: string }[];
   next_bills: { date: string; cents: number; label: string }[];
   month: { spend_cents: number; income_cents: number; last_month_same_point_cents: number };
+  refused_bank: string | null;
   likely_pay: { id: string; name: string; cents: number; category_id: string } | null;
   review_count: number; unconverted: string[]; has_accounts: boolean;
 };
 export type Item = {
   key: string; merchant?: string; kind: "connection" | "low_balance" | "price_change" | "new_bill" | "duplicate" | "uncategorized"; title: string;
   cents?: number; previous_cents?: number; every?: string; date?: string; count?: number; txn_ids?: string[]; series_key?: string;
-  health?: Health; origin?: string; updated_at?: string | null;
+  health?: Health; origin?: "v1" | "v2"; updated_at?: string | null;
 };
 export type Category = { id: string; name: string; slug: string; group: "expense" | "income" | "transfer"; color: string | null; bucket: string | null };
 export type Txn = {

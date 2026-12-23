@@ -66,6 +66,7 @@ class V1Credential(Row, Base):
     refresh_encrypted: Mapped[str] = mapped_column(Text)
     broken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RateLimit(Base):

@@ -20,7 +20,7 @@ from headroom.db import now
 from headroom.domain import csv_import
 from headroom.domain.calendar import today
 from headroom.domain.normalization import normalize_merchant
-from headroom.errors import AppError, Conflict, Invalid, NotFound
+from headroom.errors import AppError, Conflict, Invalid, NotFound, V1Crashed
 from headroom.http import get_http
 from headroom.models import (
     Account,
@@ -304,6 +304,9 @@ async def list_connections(session: AsyncSession, user_id: uuid.UUID) -> list[di
     on = today()
     accounts, _ = await load_accounts(session, user_id, await load_rates(session, on), on)
     p = v1.plaid_items
+    failed_at = await session.scalar(
+        select(V1Credential.sync_failed_at).where(V1Credential.user_id == user_id)
+    )
     rows = [
         (r["id"], "v1", "plaid", r["institution_name"] or "Bank", r["status"].lower())
         for r in (await session.execute(select(p).where(p.c.user_id == user_id))).mappings()
@@ -319,6 +322,8 @@ async def list_connections(session: AsyncSession, user_id: uuid.UUID) -> list[di
         age = (now() - updated).days if updated else None
         if status in ("login_required", "needs_login"):
             health = "needs_login"
+        elif origin == "v1" and failed_at and (updated is None or failed_at > updated):
+            health = "error"  # cleared by any later update, wherever it was made
         elif status != "active":
             health = "error"
         elif kind == "plaid" and (age is None or age > STALE_DAYS):
@@ -462,20 +467,28 @@ async def _categorize_import(
 async def sync_all(session: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
     results = []
     p = v1.plaid_items
-    has_v1 = await session.scalar(select(p.c.id).where(p.c.user_id == user_id).limit(1))
-    if has_v1:
+    bank = (
+        await session.execute(select(p.c.institution_name).where(p.c.user_id == user_id).limit(1))
+    ).first()
+    if bank:
+        name = bank[0] or "Your bank"
+        mine = update(V1Credential).where(V1Credential.user_id == user_id)
         try:
             r = await V1Client(session, user_id).call("POST", "/plaid/sync", slow=True)
-            results.append({"name": "Existing bank link", "ok": True, "added": r.get("added", 0)})
-            cred = await session.scalar(select(V1Credential).where(V1Credential.user_id == user_id))
-            if cred:
-                cred.last_sync_at = now()
-                await session.commit()
+            results.append({"name": name, "ok": True, "added": r.get("added", 0)})
+            await session.execute(mine.values(last_sync_at=now(), sync_failed_at=None))
+            await session.commit()
+        except V1Crashed:
+            # V1 does not pass on why, but it answers and then fails here when
+            # the bank refuses. Remember it, so the app stops saying "try again".
+            await session.rollback()
+            await session.execute(mine.values(sync_failed_at=now()))
+            await session.commit()
+            error = "the bank refused the update. It may want you to sign in again."
+            results.append({"name": name, "ok": False, "error": error, "code": "bank_refused"})
         except AppError as exc:
             await session.rollback()
-            results.append(
-                {"name": "Existing bank link", "ok": False, "error": str(exc), "code": exc.code}
-            )
+            results.append({"name": name, "ok": False, "error": str(exc), "code": exc.code})
     ids = list(
         await session.scalars(
             select(Connection.id).where(Connection.user_id == user_id, Connection.kind == "plaid")

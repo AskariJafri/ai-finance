@@ -9,7 +9,7 @@
     "build:web": "expo export --platform web --clear && node scripts/finish-web.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run",
+    "test": "vitest run && jest",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -45,9 +45,14 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@playwright/test": "^1.66.1",
+    "@testing-library/react-native": "^13.3.3",
+    "@types/jest": "^29.5.14",
     "@types/react": "~19.2.0",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~57.0.0",
+    "jest": "^29.7.0",
+    "jest-expo": "~57.0.0",
+    "react-test-renderer": "^19.2.3",
     "serve": "^14.2.8",
     "typescript": "~5.9.2",
     "vitest": "^3.2.7"

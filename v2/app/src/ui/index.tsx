@@ -115,7 +115,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
       {options.map((o, i) => {
         const on = o.value === value;
         return (
-          <Pressable key={o.value} role="radio" aria-checked={on} tabIndex={on ? 0 : -1} onPress={() => pick(o.value)} {...move(i)}
+          <Pressable key={o.value} role="radio" aria-checked={on} tabIndex={Platform.OS !== "web" ? undefined : on ? 0 : -1} onPress={() => pick(o.value)} {...move(i)}
             style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 22, justifyContent: "center", backgroundColor: on ? c.card : "transparent" }}>
             <Txt size="sm" w={on ? "bold" : "semi"} color={on ? "ink" : "soft"}>{o.label}</Txt>
           </Pressable>

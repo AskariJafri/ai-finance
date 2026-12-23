@@ -72,9 +72,10 @@ function Hero({ d }: { d: Today }) {
   if (h.status === "stale") {
     return (
       <Card>
-        <Head title="Your figures are out of date" />
+        <Head title={d.refused_bank ? `${d.refused_bank} isn’t updating` : "Your figures are out of date"} />
+        {d.refused_bank ? <Txt>The bank refused the last update, most likely because it wants you to sign in again.</Txt> : null}
         <Txt>The last update was {plural(d.data_age_days ?? 0, "day")} ago. A safe-to-spend amount would be a guess, so it’s hidden until your accounts update.</Txt>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}><Button label="Update now" busy={sync.isPending} onPress={() => sync.mutate()} /><Button kind="soft" label="Import a file" onPress={() => router.push("/import")} /></View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>{d.refused_bank ? <Button label="See what to do" onPress={() => router.push("/settings")} /> : null}<Button kind={d.refused_bank ? "soft" : "primary"} label={d.refused_bank ? "Try again" : "Update now"} busy={sync.isPending} onPress={() => sync.mutate()} /><Button kind="soft" label="Import a file" onPress={() => router.push("/import")} /></View>
       </Card>
     );
   }

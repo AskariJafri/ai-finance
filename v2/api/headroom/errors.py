@@ -41,6 +41,10 @@ class V1Unavailable(AppError):
     status, code = 503, "v1_unavailable"
 
 
+class V1Crashed(V1Unavailable):
+    """V1 is up but failed on this request, as it does when a bank refuses."""
+
+
 class V1SignInNeeded(AppError):
     """V1 no longer accepts the stored credential. Money screens still work."""
 

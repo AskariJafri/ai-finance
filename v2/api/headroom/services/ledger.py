@@ -17,7 +17,7 @@ from headroom.domain.calendar import TORONTO
 from headroom.domain.entries import LIABILITY_TYPES, UNCATEGORIZED, Cat, Entry
 from headroom.domain.normalization import normalize_merchant
 from headroom.domain.transfer_matching import Leg, find_pairs
-from headroom.models import Account, Category, Connection, Overlay, Rule, Transaction
+from headroom.models import Account, Category, Connection, Overlay, Rule, Transaction, V1Credential
 
 REFUND_WINDOW = timedelta(days=120)
 
@@ -138,10 +138,20 @@ async def load_accounts(
 ) -> tuple[list[Acct], set[str]]:
     a = v1.accounts
     rows = await session.execute(select(a).where(a.c.user_id == user_id).order_by(a.c.name))
+    seen = await session.scalar(
+        select(V1Credential.last_sync_at).where(V1Credential.user_id == user_id)
+    )
+    theirs = rows.mappings().all()
+    # V1 stamps an account only when something about it changes, but refreshes
+    # every account of a bank together. A quiet savings account is not stale.
+    fresh: dict[uuid.UUID, datetime] = {}
+    for r in theirs:
+        item = r["plaid_item_id"]
+        fresh[item] = max(d for d in (fresh.get(item), r["updated_at"], seen) if d)
     raw = [
         ("v1", r["id"], r["plaid_item_id"], r["name"], r["mask"], r["type"], r["subtype"],
-         r["currency"], r["current_balance_cents"], r["updated_at"])
-        for r in rows.mappings()
+         r["currency"], r["current_balance_cents"], fresh[r["plaid_item_id"]])
+        for r in theirs
     ]  # fmt: skip
     own = await session.execute(
         select(Account, Connection)

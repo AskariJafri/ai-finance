@@ -9,7 +9,7 @@ import { ago, isDay, parseCents, toInput } from "@/lib/format";
 import { useTheme, type Mode } from "@/lib/theme";
 import type { Connection, Me } from "@/lib/types";
 import { Banner, Button, Card, Check, Columns, Field, Head, Lines, Load, Page, Row, Segmented, Sheet, Txt, useToast } from "@/ui";
-import { HEALTH, HealthTag } from "@/ui/health";
+import { fixFor, HealthTag } from "@/ui/health";
 import { useBankLink } from "@/ui/link";
 import { useSync } from "./today";
 
@@ -63,7 +63,7 @@ function Connections() {
             <View key={c.id} style={{ gap: 4 }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}><Txt w="bold">{c.name}</Txt><HealthTag health={c.health} /></View>
               <Txt size="sm" color="soft">{c.accounts.map((a) => a.name).join(", ")}. {c.kind === "manual" ? "Imported" : "Updated"} {ago(c.updated_at)}.</Txt>
-              {c.health !== "ok" ? <Txt size="sm">{HEALTH[c.health].fix}{c.health === "needs_login" && c.origin === "v1" ? " Do this in the AI Finance app." : ""}</Txt> : null}
+              {c.health !== "ok" ? <Txt size="sm">{fixFor(c.health, c.origin)}</Txt> : null}
               {c.origin === "v2" ? <Button small kind="plain" label="Remove" hint={`Remove ${c.name}`} onPress={() => setGone(c)} /> : <Txt size="sm" color="soft">Managed in AI Finance.</Txt>}
             </View>
           ))}

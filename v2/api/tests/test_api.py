@@ -953,3 +953,32 @@ async def test_export_covers_what_the_user_made(me, bank):
     x = await me("GET", "/export")
     assert x["categories"][0]["name"] == "Dog care"
     assert {"chat", "accounts", "connections", "balance_snapshots", "review_items"} <= set(x)
+
+
+# --- V1's bank updates ------------------------------------------------------------------
+async def test_quiet_account_is_not_stale_after_an_update(me, bank, outside):
+    """V1 stamps an account only when it changes; a savings balance may sit for months."""
+    chq, _ = await household(bank, me)
+    old = datetime.now(UTC) - timedelta(days=60)
+    await bank.conn.execute("update accounts set updated_at=$2 where user_id=$1", me.id, old)
+    assert (await me("GET", "/today"))["headroom"]["status"] == "stale"
+    assert (await me("POST", "/sync"))["ok"] is True
+    t = await me("GET", "/today")
+    assert t["headroom"]["status"] == "ok" and t["refused_bank"] is None
+    assert {c["health"] for c in (await me("GET", "/connections"))["connections"]} == {"ok"}
+
+
+async def test_refused_bank_update_is_named_until_it_works(me, bank, outside):
+    chq, _ = await household(bank, me)
+    outside.v1[("POST", "/plaid/sync")] = (500, {"detail": "Internal Server Error"})
+    r = (await me("POST", "/sync"))["results"][0]
+    assert (r["name"], r["ok"], r["code"]) == ("TD", False, "bank_refused")
+    assert (await me("GET", "/today"))["refused_bank"] == "TD"
+    assert "connection" in {i["kind"] for i in await me("GET", "/review")}
+    # An outage says nothing about the bank, and an update made in V1 clears it.
+    outside.v1_down = True
+    assert (await me("POST", "/sync"))["results"][0]["code"] == "v1_unavailable"
+    outside.v1_down = False
+    later = datetime.now(UTC) + timedelta(seconds=5)
+    await bank.conn.execute("update accounts set updated_at=$2 where user_id=$1", me.id, later)
+    assert (await me("GET", "/today"))["refused_bank"] is None

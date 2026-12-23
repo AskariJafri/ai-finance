@@ -43,7 +43,8 @@ MAX_CENTS = 100_000_000_000
 @router.get("/today")
 async def today_view(user: UserId, db: DB) -> dict[str, Any]:
     m = await money.build(db, user)
-    items = await review.queue(db, user, m, await banks.list_connections(db, user))
+    links = await banks.list_connections(db, user)
+    items = await review.queue(db, user, m, links)
     h = m.headroom
     soon = m.today + timedelta(days=14)
     month = month_start(m.today)
@@ -62,6 +63,9 @@ async def today_view(user: UserId, db: DB) -> dict[str, Any]:
             "parts": [{"key": k, "cents": v} for k, v in h.parts],
         },
         "data_age_days": m.ledger.data_age(m.today),
+        "refused_bank": next(
+            (c["name"] for c in links if c["health"] in ("error", "needs_login")), None
+        ),
         "history_days": m.everyday.history_days,
         "safe_to_invest_cents": m.safe_to_invest,
         "forecast": [

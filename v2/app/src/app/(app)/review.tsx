@@ -9,7 +9,7 @@ import { ago, day, EVERY, money, plural } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { Category, Item } from "@/lib/types";
 import { Button, Card, Empty, Head, Load, Page, Txt, useToast, onSpace } from "@/ui";
-import { HEALTH } from "@/ui/health";
+import { fixFor } from "@/ui/health";
 import { CategorySheet, useCategories } from "@/ui/picker";
 import { useSync } from "./today";
 
@@ -62,7 +62,7 @@ function Entry({ item }: { item: Item }) {
   let text = "", actions = null;
   if (item.kind === "connection") {
     const h = item.health ?? "error";
-    text = `${HEALTH[h].fix} Last updated ${ago(item.updated_at ?? null)}.`;
+    text = `${fixFor(h, item.origin)} Last updated ${ago(item.updated_at ?? null)}.`;
     actions = <><Button small label="Update now" busy={sync.isPending} onPress={() => sync.mutate()} /><Button small kind="soft" label="Manage" onPress={() => router.push("/settings")} /></>;
   } else if (item.kind === "low_balance") {
     text = `Your forecast falls to ${money(cents)} on ${day(item.date!)}. Delaying a purchase or moving money before then would help.`;
