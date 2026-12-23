@@ -82,7 +82,15 @@ def manual_plan(
     next_payday: date, every: int | None, amount_cents: int, today: date, horizon: int
 ) -> PayPlan | None:
     end, d, out = today + timedelta(days=horizon), next_payday, []
-    if every:
+    if every and every >= 28:
+        # "Monthly" means the same day each month, not every 30 days.
+        dates = (add_months(next_payday, i) for i in range(1200))
+        for d in dates:
+            if d > end:
+                break
+            if d > today:
+                out.append(d)
+    elif every:
         while d <= today:
             d += timedelta(days=every)
         while d <= end:

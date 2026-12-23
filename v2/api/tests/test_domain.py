@@ -211,3 +211,10 @@ def test_goal_math():
     assert goal_state(100, 100, 0, None, T).done
     assert goal_state(100, 0, 0, None, T).finish is None
     assert goal_state(100, 0, 50, date(2026, 1, 1), T).on_track is False
+
+
+def test_monthly_payday_stays_on_its_day():
+    from headroom.domain.pay import manual_plan
+
+    plan = manual_plan(date(2026, 1, 31), 30, 0, date(2026, 2, 1), 90)
+    assert plan and plan.dates == (date(2026, 2, 28), date(2026, 3, 31), date(2026, 4, 30))

@@ -107,6 +107,7 @@ async def queue(
             {
                 "key": f"cat:{merchant}:{max(e.date for e in rows)}:{len(rows)}",
                 "kind": "uncategorized",
+                "merchant": rows[0].merchant,
                 "title": rows[-1].display,
                 "count": len(rows),
                 "cents": sum(e.cents for e in rows),
