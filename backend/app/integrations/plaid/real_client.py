@@ -17,6 +17,7 @@ from app.integrations.plaid.gateway import (
     PlaidAccount,
     PlaidExchangeResult,
     PlaidGateway,
+    PlaidLinkError,
     PlaidSyncResult,
     PlaidTransaction,
 )
@@ -138,6 +139,42 @@ class RealPlaidClient(PlaidGateway):
 
         expiration = response.get("expiration")
         return response["link_token"], (str(expiration) if expiration else None)
+
+    async def create_reconnect_link(
+        self, user_id: str, access_token: str, redirect_uri: str | None, is_mobile_app: bool
+    ) -> tuple[str, str | None]:
+        """Plaid's update mode: the bank link, its ids and its history all stay."""
+        from plaid.exceptions import ApiException
+        from plaid.model.country_code import CountryCode
+        from plaid.model.link_token_create_hosted_link import LinkTokenCreateHostedLink
+        from plaid.model.link_token_create_request import LinkTokenCreateRequest
+        from plaid.model.link_token_create_request_user import (
+            LinkTokenCreateRequestUser,
+        )
+
+        hosted = LinkTokenCreateHostedLink(is_mobile_app=is_mobile_app)
+        if redirect_uri:
+            hosted.completion_redirect_uri = redirect_uri
+        # No products: Plaid rejects them alongside an access token.
+        request = LinkTokenCreateRequest(
+            user=LinkTokenCreateRequestUser(client_user_id=user_id),
+            client_name=settings.app_name,
+            country_codes=[CountryCode(c) for c in settings.plaid_country_code_list],
+            language="en",
+            access_token=access_token,
+            hosted_link=hosted,
+        )
+        try:
+            response = await asyncio.to_thread(self._client.link_token_create, request)
+        except ApiException as exc:
+            # Plaid's body holds an error code and request id, never the token.
+            logger.warning("Plaid refused a reconnect link: %s", exc.body)
+            raise PlaidLinkError("Plaid could not open the bank's sign-in page.") from exc
+        url = response.get("hosted_link_url")
+        if not url:
+            raise PlaidLinkError("Plaid did not return a sign-in page.")
+        expiration = response.get("expiration")
+        return str(url), (str(expiration) if expiration else None)
 
     async def exchange_public_token(self, public_token: str) -> PlaidExchangeResult:
         from plaid.model.item_public_token_exchange_request import (

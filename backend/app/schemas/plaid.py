@@ -1,10 +1,23 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class LinkTokenResponse(BaseModel):
     link_token: str
+    expiration: str | None = None
+
+
+class ReconnectRequest(BaseModel):
+    # Where Plaid sends the user afterwards: a web page or an app link.
+    redirect_uri: str | None = Field(
+        default=None, max_length=300, pattern=r"^(https?|headroom)://[^\s]+$"
+    )
+    is_mobile_app: bool = False
+
+
+class ReconnectResponse(BaseModel):
+    url: str
     expiration: str | None = None
 
 

@@ -210,6 +210,11 @@ class MockPlaidClient(PlaidGateway):
     async def create_link_token(self, user_id: str) -> tuple[str, str | None]:
         return f"link-sandbox-mock-{uuid.uuid4().hex}", None
 
+    async def create_reconnect_link(
+        self, user_id: str, access_token: str, redirect_uri: str | None, is_mobile_app: bool
+    ) -> tuple[str, str | None]:
+        return f"https://plaid.example/reconnect/{uuid.uuid4().hex}", None
+
     async def exchange_public_token(self, public_token: str) -> PlaidExchangeResult:
         key = uuid.uuid4().hex[:12]
         return PlaidExchangeResult(
