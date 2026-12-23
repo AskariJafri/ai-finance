@@ -8,6 +8,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 
+from headroom.config import settings
 from headroom.domain.calendar import add_months, month_start, today
 from tests.conftest import ADMIN_DB, API
 
@@ -574,6 +575,65 @@ async def test_link_waiting_foreign_attempt_and_bad_redirect(join, outside):
     assert (await a("POST", f"/connections/link/{attempt}"))["status"] == "waiting"
     await b("POST", f"/connections/link/{attempt}", 404)
     await a("POST", "/connections/link", 422, json={"redirect": "http://localhost:8081.evil.com/"})
+
+
+async def test_own_plaid_keys(join, bank, outside, monkeypatch):
+    monkeypatch.setattr(settings, "plaid_client_id", "")
+    a, b = await join(), await join()
+    plaid_script(outside)
+    start = {"redirect": "http://localhost:8081/connect"}
+    assert (await a("GET", "/connections"))["can_link"] is False
+    assert (await a("POST", "/connections/link", 409, json=start))["code"] == "plaid_off"
+
+    outside.plaid["/institutions/get"] = lambda k: (
+        {} if k["secret"].startswith("good") else (400, {"error_code": "INVALID_API_KEYS"})
+    )
+    keys = {"client_id": "mine1234", "secret": "bad"}
+    await a("PUT", "/plaid-keys", 422, json=keys)
+    ok, outside.plaid["/institutions/get"] = (
+        outside.plaid["/institutions/get"],
+        (400, {"error_code": "INVALID_FIELD"}),
+    )
+    assert "client ID" in (await a("PUT", "/plaid-keys", 422, json=keys))["message"]
+    outside.plaid["/institutions/get"] = ok
+    assert (await a("GET", "/connections"))["plaid_keys"] is None
+    r = await a("PUT", "/plaid-keys", json=keys | {"secret": "good1"})
+    assert r == {"client_id_end": "1234", "env": "production"}
+    raw = await bank.conn.fetchval(
+        "select secret_encrypted from v2.plaid_keys where user_id=$1", a.id
+    )
+    assert "good1" not in raw
+    assert "good1" not in json.dumps(await a("GET", "/export"))
+
+    # Only their owner can use them.
+    assert (await a("GET", "/connections"))["can_link"] is True
+    assert (await b("GET", "/connections"))["can_link"] is False
+    await b("POST", "/connections/link", 409, json=start)
+    outside.calls.clear()
+    await a("POST", f"/connections/link/{await link(a)}")
+    sent = {(h, x["client_id"], x["secret"]) for _, h, _, x in outside.calls if "plaid" in h}
+    assert sent == {("production.plaid.com", "mine1234", "good1")}
+
+    # With a bank connected, only the secret may change.
+    await a("PUT", "/plaid-keys", json=keys | {"secret": "good2"})
+    other = {"client_id": "other", "secret": "good3"}
+    assert (await a("PUT", "/plaid-keys", 409, json=other))["code"] == "keys_in_use"
+    await a("DELETE", "/plaid-keys", 409)
+    assert (await a("POST", "/sync"))["ok"]
+    (c,) = (await a("GET", "/connections"))["connections"]
+    await a("DELETE", f"/connections/{c['id']}", 204)
+    await a("DELETE", "/plaid-keys", 204)
+    assert (await a("GET", "/connections"))["can_link"] is False
+
+
+async def test_sandbox_plaid_keys_are_recognised(me, outside):
+    def only_sandbox(_):
+        ok = outside.calls[-1][1].startswith("sandbox")
+        return {} if ok else (400, {"error_code": "INVALID_API_KEYS"})
+
+    outside.plaid = {"/institutions/get": only_sandbox}
+    r = await me("PUT", "/plaid-keys", json={"client_id": "abc", "secret": "def"})
+    assert r["env"] == "sandbox"
 
 
 async def test_bank_needs_login(me, outside):

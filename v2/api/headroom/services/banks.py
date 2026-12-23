@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections import Counter
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
@@ -28,6 +29,7 @@ from headroom.models import (
     Connection,
     LinkAttempt,
     Overlay,
+    PlaidKeys,
     Transaction,
     V1Credential,
 )
@@ -68,17 +70,97 @@ class PlaidError(AppError):
     status, code = 502, "bank_link_failed"
 
 
-async def plaid(path: str, body: dict[str, Any]) -> dict[str, Any]:
-    if not settings.plaid_enabled:
-        raise AppError("Linking a new bank is not set up yet.", code="plaid_off", status=409)
-    auth = {"client_id": settings.plaid_client_id, "secret": settings.plaid_secret}
+@dataclass(frozen=True)
+class Keys:
+    client_id: str
+    secret: str = field(repr=False)
+    env: str
+
+
+async def keys_for(session: AsyncSession, user_id: uuid.UUID) -> Keys | None:
+    """The user's own keys, else the server's if it has any. The same order as V1."""
+    row = await session.scalar(select(PlaidKeys).where(PlaidKeys.user_id == user_id))
+    if row:
+        return Keys(row.client_id, decrypt(row.secret_encrypted), row.env)
+    if settings.plaid_enabled:
+        return Keys(settings.plaid_client_id, settings.plaid_secret, settings.plaid_env)
+    return None
+
+
+async def keys_status(session: AsyncSession, user_id: uuid.UUID) -> dict[str, Any] | None:
+    row = (
+        await session.execute(
+            select(PlaidKeys.client_id, PlaidKeys.env).where(PlaidKeys.user_id == user_id)
+        )
+    ).first()
+    return {"client_id_end": row.client_id[-4:], "env": row.env} if row else None
+
+
+async def _has_banks(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    mine = select(Connection.id).where(Connection.user_id == user_id, Connection.kind == "plaid")
+    return await session.scalar(mine.limit(1)) is not None
+
+
+async def save_keys(
+    session: AsyncSession, user_id: uuid.UUID, client_id: str, secret: str
+) -> dict[str, Any] | None:
+    """Check the keys with Plaid, then store them. Plaid tells us which kind they are."""
+    for env in ("production", "sandbox"):
+        try:
+            await plaid(
+                Keys(client_id, secret, env),
+                "/institutions/get",
+                {"count": 1, "offset": 0, "country_codes": settings.plaid_country_codes.split(",")},
+            )
+            break
+        except PlaidError as exc:
+            # Plaid says "invalid field" when an ID is mistyped.
+            if exc.code not in ("invalid_api_keys", "invalid_field"):
+                raise
+    else:
+        raise Invalid("Plaid didn’t accept these keys. Check the client ID and secret.")
+    old = await keys_for(session, user_id)
+    # A bank only answers to the Plaid account that linked it. A new secret is fine.
+    if old and (old.client_id, old.env) != (client_id, env) and await _has_banks(session, user_id):
+        raise Conflict(
+            "Your connected banks use your current Plaid account. Remove them first.",
+            code="keys_in_use",
+        )
+    values = {
+        "client_id": client_id,
+        "secret_encrypted": encrypt(secret),
+        "env": env,
+        "updated_at": now(),
+    }
+    await session.execute(
+        insert(PlaidKeys)
+        .values(id=uuid.uuid4(), user_id=user_id, **values)
+        .on_conflict_do_update(index_elements=[PlaidKeys.user_id], set_=values)
+    )
+    await session.commit()
+    return await keys_status(session, user_id)
+
+
+async def remove_keys(session: AsyncSession, user_id: uuid.UUID) -> None:
+    if await _has_banks(session, user_id):
+        raise Conflict("Remove your connected banks first.", code="keys_in_use")
+    await session.execute(delete(PlaidKeys).where(PlaidKeys.user_id == user_id))
+    await session.commit()
+
+
+async def plaid(keys: Keys | None, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    if keys is None:
+        raise PlaidError("Add your Plaid keys to connect a bank.", code="plaid_off", status=409)
+    auth = {"client_id": keys.client_id, "secret": keys.secret}
     try:
-        resp = await get_http().post(HOSTS[settings.plaid_env] + path, json=auth | body, timeout=30)
+        resp = await get_http().post(HOSTS[keys.env] + path, json=auth | body, timeout=30)
         data = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise PlaidError("The bank connection service is not responding.") from exc
     if resp.status_code != 200:
         code = data.get("error_code") or "UNKNOWN"
+        if code == "INVALID_API_KEYS":
+            raise PlaidError("Plaid refused your keys. Update them in Settings.", code=code.lower())
         raise PlaidError(
             data.get("display_message") or "The bank connection was refused.", code=code.lower()
         )
@@ -115,6 +197,7 @@ async def reconnect(
     if conn is None or not conn.token_encrypted:
         raise NotFound("That bank was not found.")
     data = await plaid(
+        await keys_for(session, user_id),
         "/link/token/create",
         {
             "client_name": PRODUCT_NAME,
@@ -136,6 +219,7 @@ async def start_link(session: AsyncSession, user_id: uuid.UUID, redirect: str) -
     limits.check(profile.entitlement, "bank_links", count or 0)
     _check_return(redirect)
     data = await plaid(
+        await keys_for(session, user_id),
         "/link/token/create",
         {
             "client_name": PRODUCT_NAME,
@@ -168,7 +252,10 @@ async def finish_link(
         raise NotFound("That bank link was not found.")
     if attempt.completed_at:
         return {"status": "done", "added": 0}
-    data = await plaid("/link/token/get", {"link_token": decrypt(attempt.link_token_encrypted)})
+    keys = await keys_for(session, user_id)
+    data = await plaid(
+        keys, "/link/token/get", {"link_token": decrypt(attempt.link_token_encrypted)}
+    )
     tokens = [
         r["public_token"]
         for s in data.get("link_sessions") or []
@@ -187,9 +274,10 @@ async def finish_link(
 
 
 async def _add_item(session: AsyncSession, user_id: uuid.UUID, public_token: str) -> uuid.UUID:
-    got = await plaid("/item/public_token/exchange", {"public_token": public_token})
+    keys = await keys_for(session, user_id)
+    got = await plaid(keys, "/item/public_token/exchange", {"public_token": public_token})
     token = got["access_token"]
-    info = await plaid("/accounts/get", {"access_token": token})
+    info = await plaid(keys, "/accounts/get", {"access_token": token})
     item = info["item"]
     inst, name = item.get("institution_id"), item.get("institution_name") or "Bank"
     masks = {a.get("mask") for a in info["accounts"] if a.get("mask")}
@@ -210,7 +298,7 @@ async def _add_item(session: AsyncSession, user_id: uuid.UUID, public_token: str
         .limit(1)
     )
     if clash:
-        await plaid("/item/remove", {"access_token": token})
+        await plaid(keys, "/item/remove", {"access_token": token})
         raise Conflict(
             f"{name} is already connected. Linking it twice would count your money twice.",
             code="already_linked",
@@ -233,11 +321,13 @@ async def sync_connection(session: AsyncSession, conn: Connection) -> dict[str, 
     if conn.kind != "plaid" or not conn.token_encrypted:
         return {"name": conn.name, "ok": True, "added": 0}
     token, user_id = decrypt(conn.token_encrypted), conn.user_id
+    keys = await keys_for(session, user_id)
     try:
-        info = await plaid("/accounts/get", {"access_token": token})
+        info = await plaid(keys, "/accounts/get", {"access_token": token})
         cursor, added, removed = conn.cursor, [], []
         for _ in range(100):
             page = await plaid(
+                keys,
                 "/transactions/sync",
                 {"access_token": token, "count": 500} | ({"cursor": cursor} if cursor else {}),
             )
@@ -330,7 +420,8 @@ async def remove_connection(session: AsyncSession, user_id: uuid.UUID, id_: uuid
         raise NotFound("That connection was not found.")
     if conn.token_encrypted:
         try:
-            await plaid("/item/remove", {"access_token": decrypt(conn.token_encrypted)})
+            keys = await keys_for(session, user_id)
+            await plaid(keys, "/item/remove", {"access_token": decrypt(conn.token_encrypted)})
         except PlaidError as exc:
             if exc.code != "item_not_found":  # already gone is what we wanted
                 raise

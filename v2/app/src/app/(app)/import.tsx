@@ -6,16 +6,15 @@ import { api, message } from "@/lib/api";
 import { useApi, useSend } from "@/lib/data";
 import { pickText } from "@/lib/file";
 import { day, money, parseCents, plural } from "@/lib/format";
-import type { Connection } from "@/lib/types";
+import type { ConnectionList } from "@/lib/types";
 import { Banner, Button, Card, Check, Field, Head, Lines, Page, Row, Segmented, Txt, useToast } from "@/ui";
-import { useBankLink } from "@/ui/link";
+import { ConnectBank } from "@/ui/plaid-keys";
 
 type Preview = { rows: { date: string; name: string; cents: number }[]; count: number; skipped: number; columns: Record<string, string>; ambiguous_dates: boolean; first: string; last: string; out_cents: number; in_cents: number };
 export default function Import() {
   const router = useRouter();
   const toast = useToast();
-  const link = useBankLink();
-  const conns = useApi<{ connections: Connection[]; can_link: boolean }>("/connections");
+  const conns = useApi<ConnectionList>("/connections");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [flip, setFlip] = useState(false), [dayFirst, setDayFirst] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -52,11 +51,11 @@ export default function Import() {
   };
   return (
     <Page narrow title="Add an account">
-      {conns.data?.can_link ? <Card><Head title="Connect a bank" /><Txt color="soft">You sign in on your bank’s own page. New transactions then arrive every day.</Txt><Button label="Connect a bank" busy={link.busy} onPress={link.start} /></Card> : null}
+      {conns.data ? <Card><Head title="Connect a bank" /><Txt color="soft">You sign in on your bank’s own page. New transactions then arrive every day.{conns.data.can_link ? "" : " You’ll need your own keys from Plaid, the service that connects banks."}</Txt><ConnectBank ready={conns.data.can_link} /></Card> : null}
       <Card>
         <Head title="Import a CSV file" />
         <Txt color="soft">Download transactions from your bank’s website as CSV. Three months or more works best. You can import the next file later without counting anything twice.</Txt>
-        <Button kind={conns.data?.can_link || file ? "soft" : "primary"} icon={FileUp} label={file ? "Choose a different file" : "Choose a file"} onPress={choose} />
+        <Button kind="soft" icon={FileUp} label={file ? "Choose a different file" : "Choose a file"} onPress={choose} />
         {file ? <Txt w="semi">{file.name}</Txt> : null}
         {error ? <View role="alert"><Banner tone="bad" title={error}>Check that it’s a transaction export with a date, a description and an amount.</Banner></View> : null}
       </Card>

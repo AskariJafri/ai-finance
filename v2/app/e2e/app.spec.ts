@@ -343,3 +343,26 @@ test("a bank that refuses updates can be signed in to again", async ({ page, ema
   await page.goto(asked.redirect!);
   await expect(page.getByText("Your bank is connected")).toBeVisible();
 });
+
+test("a person without Plaid keys adds their own, then goes to the bank @core", async ({ page, email }) => {
+  expect(email).toBeTruthy();
+  let tries = 0;
+  const cors = { "access-control-allow-origin": "http://127.0.0.1:8081" };
+  await page.route("**/api/plaid-keys", (r) => {
+    if (r.request().method() !== "PUT") return r.fallback();
+    expect(r.request().postDataJSON()).toEqual({ client_id: "abc123", secret: "s3cret" });
+    return tries++ ? r.fulfill({ headers: cors, json: { client_id_end: "c123", env: "production" } })
+      : r.fulfill({ status: 422, headers: cors, json: { code: "invalid", message: "Plaid didn’t accept these keys." } });
+  });
+  await page.route("**/api/connections/link", (r) => r.request().method() === "POST" ? r.fulfill({ headers: cors, json: { attempt_id: "a", url: "https://plaid.example/x" } }) : r.fallback());
+  await page.route(/plaid\.example/, (r) => r.fulfill({ contentType: "text/html", body: "bank sign-in page" }));
+  await page.goto("/import");
+  await expect(button(page, "Choose a file")).toBeVisible();
+  await button(page, "Connect a bank").click();
+  await page.getByLabel("Client ID").fill(" abc123 ");
+  await page.getByLabel("Production secret").fill("s3cret");
+  await button(page, "Save and choose a bank").click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await button(page, "Save and choose a bank").click();
+  await expect(page.getByText("bank sign-in page")).toBeVisible();
+});

@@ -30,8 +30,25 @@ router = APIRouter()
 async def connections(user: UserId, db: DB) -> dict[str, Any]:
     return {
         "connections": await banks.list_connections(db, user),
-        "can_link": settings.plaid_enabled,
+        "can_link": await banks.keys_for(db, user) is not None,
+        "plaid_keys": await banks.keys_status(db, user),
     }
+
+
+class PlaidKeysIn(BaseModel):
+    client_id: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
+    secret: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.put("/plaid-keys")
+async def save_plaid_keys(body: PlaidKeysIn, user: UserId, db: DB) -> dict[str, Any] | None:
+    await rate_limit(db, "plaid-keys", str(user), 10, 10)
+    return await banks.save_keys(db, user, body.client_id, body.secret)
+
+
+@router.delete("/plaid-keys", status_code=204)
+async def remove_plaid_keys(user: UserId, db: DB) -> None:
+    await banks.remove_keys(db, user)
 
 
 class LinkStart(BaseModel):

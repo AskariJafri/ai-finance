@@ -59,6 +59,7 @@ Three separate reviewer agents tried to break the finished build. The main probl
 - The phone's bottom tabs did nothing on Android. They were links around a plain `View`, which only works in a browser. `native/` now holds tests that run components as Android does.
 - A bank that ends its connection looked like a vague outage. V2 now names the bank and offers **Sign in again**, through a route added to V1 with the owner's approval (`POST /plaid/link/reconnect`, commit 0749cb6). It is V1's only change.
 - Accounts whose balance rarely changes were called out of date after a successful update.
+- A new account could only import CSV files, because V2 hid **Connect a bank** unless the server had Plaid keys. Each person now adds their own keys, as in V1. They are checked with Plaid, stored encrypted in `v2.plaid_keys` (migration 0003), and can't be swapped for another Plaid account while a bank is connected. Keys saved in V1 can't be read by V2, so they are entered once more.
 
 **Left open:**
 - `npm audit` reports 23 advisories in production dependencies. The ones reviewed were mostly in Expo's build tools, which aren't shipped to users. Forced upgrades would break the Expo version set.

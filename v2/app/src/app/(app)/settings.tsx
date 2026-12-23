@@ -7,10 +7,11 @@ import { useApi, useSend } from "@/lib/data";
 import { saveFile } from "@/lib/file";
 import { ago, isDay, parseCents, toInput } from "@/lib/format";
 import { useTheme, type Mode } from "@/lib/theme";
-import type { Connection, Me } from "@/lib/types";
+import type { Connection, ConnectionList, Me } from "@/lib/types";
 import { Banner, Button, Card, Check, Columns, Field, Head, Lines, Load, Page, Row, Segmented, Sheet, Txt, useToast } from "@/ui";
 import { canReconnect, fixFor, HealthTag } from "@/ui/health";
-import { useBankLink, useReconnect } from "@/ui/link";
+import { useReconnect } from "@/ui/link";
+import { ConnectBank, KeysRow } from "@/ui/plaid-keys";
 import { useSync } from "./today";
 
 export default function Settings() {
@@ -49,10 +50,9 @@ function Money({ me }: { me: Me }) {
 }
 function Connections() {
   const router = useRouter();
-  const link = useBankLink();
   const again = useReconnect();
   const sync = useSync();
-  const q = useApi<{ connections: Connection[]; can_link: boolean }>("/connections");
+  const q = useApi<ConnectionList>("/connections");
   const [gone, setGone] = useState<Connection | null>(null);
   const remove = useSend((c: Connection) => api("DELETE", `/connections/${c.id}`), { done: "Account removed.", onDone: () => setGone(null) });
   return (
@@ -71,9 +71,10 @@ function Connections() {
           ))}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {d.connections.length ? <Button small label="Update all" busy={sync.isPending} onPress={() => sync.mutate()} /> : null}
-            {d.can_link ? <Button small kind="soft" label="Connect a bank" busy={link.busy} onPress={link.start} /> : null}
+            <ConnectBank small ready={d.can_link} />
             <Button small kind="soft" label="Import a CSV file" onPress={() => router.push("/import")} />
           </View>
+          {d.plaid_keys ? <KeysRow keys={d.plaid_keys} /> : null}
         </>
       )}</Load>
       {gone ? <Sheet open onClose={() => setGone(null)} title={`Remove ${gone.name}?`} footer={<><Button kind="danger" label={`Remove ${gone.name}`} busy={remove.isPending} onPress={() => remove.mutate(gone)} /><Button kind="plain" label="Keep it" onPress={() => setGone(null)} /></>}><Txt>This deletes its accounts and transactions from Headroom{gone.kind === "plaid" ? " and ends access to the bank" : ""}. You can’t undo it, but you can add the account again.</Txt></Sheet> : null}

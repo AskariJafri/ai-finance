@@ -99,7 +99,7 @@ class Outside:
         host = request.url.host
         if host == "v1.test":
             return self._v1(request, path.removeprefix("/api/v1"), body)
-        if host == "sandbox.plaid.com":
+        if host in ("sandbox.plaid.com", "production.plaid.com"):
             r = self.plaid[path]
             r = r(body) if callable(r) else r
             status, data = r if isinstance(r, tuple) else (200, r)

@@ -4,7 +4,7 @@
 v2/app (Expo Router: static web + Android) ──► v2/api (FastAPI) ──► Postgres: schema v2 (read/write)
                                                     │                          public (read selected columns)
                                                     ├──► V1 API: sign-in, V1 bank sync, investing
-                                                    ├──► Plaid (V2's own keys, optional)
+                                                    ├──► Plaid (each user's own keys)
                                                     └──► AI provider (optional)
 ```
 

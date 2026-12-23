@@ -91,6 +91,16 @@ class Connection(Row, Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class PlaidKeys(Row, Base):
+    """The user's own Plaid keys, as in V1. The secret never leaves the server."""
+
+    __tablename__ = "plaid_keys"
+    user_id: Mapped[uuid.UUID] = mapped_column(unique=True)
+    client_id: Mapped[str] = mapped_column(String(120))
+    secret_encrypted: Mapped[str] = mapped_column(Text)
+    env: Mapped[str] = mapped_column(String(12))  # sandbox | production
+
+
 class LinkAttempt(Row, Base):
     __tablename__ = "link_attempts"
     user_id: Mapped[uuid.UUID] = mapped_column(index=True)

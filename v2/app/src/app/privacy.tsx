@@ -3,7 +3,7 @@ import { Txt } from "@/ui";
 import { Meta, Site } from "@/ui/site";
 
 const PARTS = [
-  ["What is stored", "Account names, balances, transactions, and the budgets, goals, notes and rules you create. Bank connection keys are encrypted. Headroom never receives your bank password: you type it on the bank’s or Plaid’s own page."],
+  ["What is stored", "Account names, balances, transactions, and the budgets, goals, notes and rules you create. Bank connection keys, including your own Plaid keys, are encrypted. Headroom never receives your bank password: you type it on the bank’s or Plaid’s own page."],
   ["Your existing account", "If you already use AI Finance, Headroom reads that account’s transactions. Changes you make to them here, such as a new category, are kept separately and don’t alter the original app."],
   ["What the assistant sees", "When you ask a question, the question and a short list of calculated figures, including some bill names, go to an outside AI provider. When you ask for category suggestions, merchant names go too. Your name, email and account numbers aren’t included. If you don’t use those features, nothing is sent."],
   ["Investing", "Brokerage connections go through SnapTrade. Each order needs your approval, and every approval is logged."],
