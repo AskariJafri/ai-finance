@@ -1,0 +1,4 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": [{ "path": "/api/jobs/daily", "schedule": "0 10 * * *" }]
+}
