@@ -9,7 +9,8 @@ import { ago, day, EVERY, money, plural } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { Category, Item } from "@/lib/types";
 import { Button, Card, Empty, Head, Load, Page, Txt, useToast, onSpace } from "@/ui";
-import { fixFor } from "@/ui/health";
+import { canReconnect, fixFor } from "@/ui/health";
+import { useReconnect } from "@/ui/link";
 import { CategorySheet, useCategories } from "@/ui/picker";
 import { useSync } from "./today";
 
@@ -51,6 +52,7 @@ function Entry({ item }: { item: Item }) {
   const { c } = useTheme();
   const dismiss = useDismiss();
   const sync = useSync();
+  const link = useReconnect();
   const edit = useEdit();
   const toast = useToast();
   const undoBill = useSend((key: string) => api("POST", "/bills/decide", { key, status: "detected" }));
@@ -63,7 +65,8 @@ function Entry({ item }: { item: Item }) {
   if (item.kind === "connection") {
     const h = item.health ?? "error";
     text = `${fixFor(h, item.origin)} Last updated ${ago(item.updated_at ?? null)}.`;
-    actions = <><Button small label="Update now" busy={sync.isPending} onPress={() => sync.mutate()} /><Button small kind="soft" label="Manage" onPress={() => router.push("/settings")} /></>;
+    const id = item.connection_id;
+    actions = <>{id && canReconnect(h) ? <Button small label="Sign in again" busy={link.busy} onPress={() => link.start(id)} /> : null}<Button small kind={canReconnect(h) ? "soft" : "primary"} label="Update now" busy={sync.isPending} onPress={() => sync.mutate()} /><Button small kind="soft" label="Manage" onPress={() => router.push("/settings")} /></>;
   } else if (item.kind === "low_balance") {
     text = `Your forecast falls to ${money(cents)} on ${day(item.date!)}. Delaying a purchase or moving money before then would help.`;
     actions = <Button small label="See the forecast" onPress={() => router.push("/today")} />;

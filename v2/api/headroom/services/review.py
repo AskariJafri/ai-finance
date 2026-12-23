@@ -33,6 +33,7 @@ async def queue(
                 {
                     "key": f"connection:{c['id']}:{c['health']}:{stamp}",
                     "kind": "connection",
+                    "connection_id": c["id"],
                     "title": c["name"],
                     "health": c["health"],
                     "origin": c["origin"],

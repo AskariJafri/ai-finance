@@ -49,6 +49,14 @@ async def link_finish(attempt_id: uuid.UUID, user: UserId, db: DB) -> dict[str, 
     return await banks.finish_link(db, user, attempt_id)
 
 
+@router.post("/connections/{connection_id}/reconnect")
+async def reconnect(
+    connection_id: uuid.UUID, body: LinkStart, user: UserId, db: DB
+) -> dict[str, str]:
+    await rate_limit(db, "reconnect", str(user), 10, 10)
+    return await banks.reconnect(db, user, connection_id, body.redirect, body.mobile)
+
+
 @router.delete("/connections/{connection_id}", status_code=204)
 async def disconnect(connection_id: uuid.UUID, user: UserId, db: DB) -> None:
     await banks.remove_connection(db, user, connection_id)

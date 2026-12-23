@@ -9,6 +9,7 @@ import { axisCents, day, money, plural } from "@/lib/format";
 import type { MonthRow, Today } from "@/lib/types";
 import { Banner, Button, Card, Columns, Empty, Head, IconButton, Lines, Load, Page, Row, Segmented, Txt, useToast, useWide } from "@/ui";
 import { Bars, LineChart } from "@/ui/charts";
+import { useReconnect } from "@/ui/link";
 import { HeadroomBar, HeadroomParts } from "@/ui/headroom";
 
 type SyncResult = { ok: boolean; results: { name: string; ok: boolean; error?: string }[] };
@@ -64,6 +65,7 @@ function Hero({ d }: { d: Today }) {
   const router = useRouter();
   const wide = useWide();
   const sync = useSync();
+  const link = useReconnect();
   const edit = useEdit();
   const h = d.headroom;
   if (h.status === "no_accounts") {
@@ -73,9 +75,9 @@ function Hero({ d }: { d: Today }) {
     return (
       <Card>
         <Head title={d.refused_bank ? `${d.refused_bank} isn’t updating` : "Your figures are out of date"} />
-        {d.refused_bank ? <Txt>The bank refused the last update, most likely because it wants you to sign in again.</Txt> : null}
+        {d.refused_bank ? <Txt>The bank refused the last update, most likely because it wants you to sign in again. Your history stays.</Txt> : null}
         <Txt>The last update was {plural(d.data_age_days ?? 0, "day")} ago. A safe-to-spend amount would be a guess, so it’s hidden until your accounts update.</Txt>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>{d.refused_bank ? <Button label="See what to do" onPress={() => router.push("/settings")} /> : null}<Button kind={d.refused_bank ? "soft" : "primary"} label={d.refused_bank ? "Try again" : "Update now"} busy={sync.isPending} onPress={() => sync.mutate()} /><Button kind="soft" label="Import a file" onPress={() => router.push("/import")} /></View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>{d.refused_bank ? <Button label={`Sign in to ${d.refused_bank} again`} busy={link.busy} onPress={() => d.refused_bank_id && link.start(d.refused_bank_id)} /> : null}<Button kind={d.refused_bank ? "soft" : "primary"} label={d.refused_bank ? "Try again" : "Update now"} busy={sync.isPending} onPress={() => sync.mutate()} /><Button kind="soft" label="Import a file" onPress={() => router.push("/import")} /></View>
       </Card>
     );
   }

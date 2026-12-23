@@ -4,7 +4,7 @@ module.exports = {
   expo: {
     name: NAME,
     slug: "headroom",
-    version: "2.0.1",
+    version: "2.0.2",
     scheme: "headroom",
     orientation: "default",
     userInterfaceStyle: "automatic",
@@ -12,7 +12,7 @@ module.exports = {
     android: {
       // Not V1's id, so both apps can be installed side by side.
       package: "com.aifinance.headroom",
-      versionCode: 2,
+      versionCode: 3,
       adaptiveIcon: { foregroundImage: "./assets/adaptive.png", backgroundColor: "#1E40AF" },
     },
     ios: { bundleIdentifier: "com.aifinance.headroom", supportsTablet: true },

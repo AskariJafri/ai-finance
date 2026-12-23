@@ -8,11 +8,14 @@ from datetime import timedelta
 from pathlib import Path
 
 import asyncpg
+from cryptography.fernet import Fernet
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "api"))
 from headroom.domain.calendar import add_months, today  # noqa: E402
 from tests.conftest import Bank  # noqa: E402
 
+# V1's published development key, so its mock bank can read the seeded link.
+V1_DEV_KEY = "u3nQ2wZ9r5t7y1o0p4a6s8d2f4g6h8j0k2l4z6x8c0v="
 URL = os.environ.get("E2E_ADMIN_URL", "postgresql://postgres:postgres@127.0.0.1:5440/v2e2e")
 if "127.0.0.1" not in URL and "localhost" not in URL:
     sys.exit("Refusing to seed anything but a local database.")
@@ -48,6 +51,11 @@ async def main() -> None:
     await add(card, 5, 1850, "SQ *KENSINGTON GOODS")
     await add(card, 7, 6100, "YYZ PARKING 0021")
     await add(card, 3, -4000, "CANADIAN TIRE 88")
+    token = Fernet(V1_DEV_KEY).encrypt(b"access-mock-seed").decode()
+    await conn.execute(
+        "update plaid_items set access_token_encrypted=$1 where access_token_encrypted='secret'",
+        token,
+    )
     await conn.close()
 
 

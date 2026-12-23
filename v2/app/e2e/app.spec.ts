@@ -325,3 +325,21 @@ test("keyboard: tabs, switches and sheets @core", async ({ page, email }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row).toBeFocused();
 });
+
+test("a bank that refuses updates can be signed in to again", async ({ page, email, context }) => {
+  expect(email).toBeTruthy();
+  let asked: { redirect?: string } = {};
+  await page.route("**/api/today", async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    const links = await (await page.request.get(`${API}/connections`, { headers: { Authorization: (await route.request().allHeaders())["authorization"]! } })).json();
+    await route.fulfill({ response: r, json: { ...d, headroom: { ...d.headroom, status: "stale" }, refused_bank: "TD", refused_bank_id: links.connections[0].id } });
+  });
+  page.on("request", (r) => { if (r.url().endsWith("/reconnect") && r.method() === "POST") asked = r.postDataJSON(); });
+  // V1's own mock gives this address, so the button, V2 and V1 are all exercised.
+  await context.route(/plaid\.example/, (r) => r.fulfill({ contentType: "text/html", body: "bank sign-in page" }));
+  await page.goto("/today");
+  await button(page, "Sign in to TD again").click();
+  await expect(page.getByText("bank sign-in page")).toBeVisible();
+  await page.goto(asked.redirect!);
+  await expect(page.getByText("Your bank is connected")).toBeVisible();
+});

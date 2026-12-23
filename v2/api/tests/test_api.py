@@ -982,3 +982,28 @@ async def test_refused_bank_update_is_named_until_it_works(me, bank, outside):
     later = datetime.now(UTC) + timedelta(seconds=5)
     await bank.conn.execute("update accounts set updated_at=$2 where user_id=$1", me.id, later)
     assert (await me("GET", "/today"))["refused_bank"] is None
+
+
+async def test_reconnect_keeps_the_link_for_v1_and_v2_banks(me, join, bank, outside):
+    chq, _ = await household(bank, me)
+    back = {"redirect": "headroom://connect?again=1", "mobile": True}
+    outside.v1[("POST", "/plaid/link/reconnect")] = {"url": "https://bank.test/x"}
+    outside.v1[("POST", "/plaid/sync")] = (500, {"detail": "no"})
+    await me("POST", "/sync")
+    t = await me("GET", "/today")
+    path = f"/connections/{t['refused_bank_id']}/reconnect"
+    assert (await me("POST", path, json=back))["url"] == "https://bank.test/x"
+    assert outside.calls[-1][3] == {"redirect_uri": back["redirect"], "is_mobile_app": True}
+    assert not any("link/exchange" in c[2] for c in outside.calls)
+    await me("POST", path, 422, json={"redirect": "https://evil.test/", "mobile": False})
+    stranger = await join()
+    await stranger("POST", path, 404, json=back)
+
+    plaid_script(outside)
+    outside.v1[("POST", "/plaid/sync")] = {"added": 0}
+    await me("POST", f"/connections/link/{await link(me)}")
+    mine = next(c for c in (await me("GET", "/connections"))["connections"] if c["origin"] == "v2")
+    r = await me("POST", f"/connections/{mine['id']}/reconnect", json=back)
+    assert r["url"].startswith("https://")
+    sent = outside.calls[-1][3]
+    assert sent["access_token"] == "at-secret" and "products" not in sent

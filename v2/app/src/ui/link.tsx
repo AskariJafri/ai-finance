@@ -29,3 +29,23 @@ export function useBankLink() {
   };
   return { start, busy };
 }
+
+/** Sign in to a bank that stopped sharing. Its history stays, unlike linking again. */
+export function useReconnect() {
+  const toast = useToast();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const start = async (id: string) => {
+    setBusy(true);
+    try {
+      const web = Platform.OS === "web";
+      const redirect = web ? `${window.location.origin}/connect?again=1` : Linking.createURL("connect", { queryParams: { again: "1" } });
+      const { url } = await api<{ url: string }>("POST", `/connections/${id}/reconnect`, { redirect, mobile: !web });
+      if (web) { window.location.assign(url); return; }
+      await WebBrowser.openAuthSessionAsync(url, redirect);
+      router.push({ pathname: "/connect", params: { again: "1" } });
+    } catch (e) { toast.show(message(e), { bad: true }); }
+    setBusy(false);
+  };
+  return { start, busy };
+}

@@ -85,6 +85,43 @@ async def plaid(path: str, body: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _check_return(redirect: str) -> None:
+    allowed = settings.cors_origin_list + ["headroom://"]
+    if not any(redirect == a or redirect.startswith(a.rstrip("/") + "/") for a in allowed):
+        raise Invalid("Unknown return address.")
+
+
+async def reconnect(
+    session: AsyncSession, user_id: uuid.UUID, id_: uuid.UUID, redirect: str, mobile: bool
+) -> dict[str, str]:
+    """A page to sign in to a linked bank again. The link and its history stay."""
+    _check_return(redirect)
+    p = v1.plaid_items
+    if await session.scalar(select(p.c.id).where(p.c.id == id_, p.c.user_id == user_id)):
+        body = {"redirect_uri": redirect, "is_mobile_app": mobile}
+        link = await V1Client(session, user_id).call("POST", "/plaid/link/reconnect", json=body)
+        return {"url": link["url"]}
+    conn = await session.scalar(
+        select(Connection).where(
+            Connection.id == id_, Connection.user_id == user_id, Connection.kind == "plaid"
+        )
+    )
+    if conn is None or not conn.token_encrypted:
+        raise NotFound("That bank was not found.")
+    data = await plaid(
+        "/link/token/create",
+        {
+            "client_name": PRODUCT_NAME,
+            "language": "en",
+            "country_codes": settings.plaid_country_codes.split(","),
+            "user": {"client_user_id": str(user_id)},
+            "access_token": decrypt(conn.token_encrypted),
+            "hosted_link": {"completion_redirect_uri": redirect, "is_mobile_app": mobile},
+        },
+    )
+    return {"url": data["hosted_link_url"]}
+
+
 async def start_link(
     session: AsyncSession, user_id: uuid.UUID, redirect: str, mobile: bool
 ) -> dict[str, Any]:
@@ -93,9 +130,7 @@ async def start_link(
         select(func.count()).where(Connection.user_id == user_id, Connection.kind == "plaid")
     )
     limits.check(profile.entitlement, "bank_links", count or 0)
-    allowed = settings.cors_origin_list + ["headroom://"]
-    if not any(redirect == a or redirect.startswith(a.rstrip("/") + "/") for a in allowed):
-        raise Invalid("Unknown return address.")
+    _check_return(redirect)
     data = await plaid(
         "/link/token/create",
         {

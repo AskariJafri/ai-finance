@@ -54,6 +54,12 @@ Three separate reviewer agents tried to break the finished build. The main probl
 | Money logic | Some bank files imported purchases as income; pay on the 15th and month-end was read as every two weeks; hand-typed bills were charged twice; yearly bills were missed |
 | UX | A failed order was announced as sent; "safe to spend" and "spare cash" looked like separate money; a projection hid its 29% growth assumption |
 
+## Found by the first real use (2026-12-23)
+
+- The phone's bottom tabs did nothing on Android. They were links around a plain `View`, which only works in a browser. `native/` now holds tests that run components as Android does.
+- A bank that ends its connection looked like a vague outage. V2 now names the bank and offers **Sign in again**, through a route added to V1 with the owner's approval (`POST /plaid/link/reconnect`, commit 0749cb6). It is V1's only change.
+- Accounts whose balance rarely changes were called out of date after a successful update.
+
 **Left open:**
 - `npm audit` reports 23 advisories in production dependencies. The ones reviewed were mostly in Expo's build tools, which aren't shipped to users. Forced upgrades would break the Expo version set.
 - An edit to a *pending* V1 transaction is lost if its amount changes when it posts. V1 doesn't record the link between the two rows. Banks linked in V2 keep the edit.

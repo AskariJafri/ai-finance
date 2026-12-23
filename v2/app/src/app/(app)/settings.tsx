@@ -9,8 +9,8 @@ import { ago, isDay, parseCents, toInput } from "@/lib/format";
 import { useTheme, type Mode } from "@/lib/theme";
 import type { Connection, Me } from "@/lib/types";
 import { Banner, Button, Card, Check, Columns, Field, Head, Lines, Load, Page, Row, Segmented, Sheet, Txt, useToast } from "@/ui";
-import { fixFor, HealthTag } from "@/ui/health";
-import { useBankLink } from "@/ui/link";
+import { canReconnect, fixFor, HealthTag } from "@/ui/health";
+import { useBankLink, useReconnect } from "@/ui/link";
 import { useSync } from "./today";
 
 export default function Settings() {
@@ -50,6 +50,7 @@ function Money({ me }: { me: Me }) {
 function Connections() {
   const router = useRouter();
   const link = useBankLink();
+  const again = useReconnect();
   const sync = useSync();
   const q = useApi<{ connections: Connection[]; can_link: boolean }>("/connections");
   const [gone, setGone] = useState<Connection | null>(null);
@@ -64,6 +65,7 @@ function Connections() {
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}><Txt w="bold">{c.name}</Txt><HealthTag health={c.health} /></View>
               <Txt size="sm" color="soft">{c.accounts.map((a) => a.name).join(", ")}. {c.kind === "manual" ? "Imported" : "Updated"} {ago(c.updated_at)}.</Txt>
               {c.health !== "ok" ? <Txt size="sm">{fixFor(c.health, c.origin)}</Txt> : null}
+              {canReconnect(c.health, c.kind) ? <View style={{ flexDirection: "row", paddingVertical: 6 }}><Button small label={`Sign in to ${c.name} again`} busy={again.busy} onPress={() => again.start(c.id)} /></View> : null}
               {c.origin === "v2" ? <Button small kind="plain" label="Remove" hint={`Remove ${c.name}`} onPress={() => setGone(c)} /> : <Txt size="sm" color="soft">Managed in AI Finance.</Txt>}
             </View>
           ))}
