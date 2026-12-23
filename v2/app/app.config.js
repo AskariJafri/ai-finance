@@ -22,6 +22,6 @@ module.exports = {
         dark: { image: "./assets/icon.png", backgroundColor: "#0F172A" } }],
     ],
     experiments: { typedRoutes: false },
-    extra: { ...(process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {}) },
+    extra: { eas: { projectId: "86c69ae6-5884-4d74-bd7b-42d4d7afb647" } },
   },
 };
