@@ -37,7 +37,8 @@ Run on 2026-12-23 on Windows, against a throwaway Postgres.
 The browser tests run V1's real code. The broker, bank, market data and AI were mocks.
 
 ### Not tested
-- Real answers from the AI model, and real bank links through Plaid.
+- Real bank links through Plaid.
+- The AI on the live site by a signed-in user. Six questions were tried against the real models with invented figures: no invented numbers. Category suggestions were 14 of 15 right.
 - A real broker order. None was placed, and none will be by a test.
 - A physical phone.
 - The CI workflow on GitHub, because nothing has been pushed.

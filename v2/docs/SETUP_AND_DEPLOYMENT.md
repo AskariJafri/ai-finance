@@ -49,6 +49,8 @@ Two **new** Vercel projects. Don't link either folder to `ai-finance-api` or `ai
 | API | https://headroom-api-mu.vercel.app (project `headroom-api`) |
 | Android | Expo project `headroom`, build profile `preview` |
 
+AI: the API uses V1's provider keys, with the fast Groq models first and V1's main OpenRouter model last (it took 13 to 33 seconds in tests). If a key changes, update both apps.
+
 Neither project is connected to Git, so a push deploys nothing. The production secrets are in `v2/api/.env.release` on the owner's computer, which Git ignores. Deploy from a copy that holds only `headroom/`, `pyproject.toml`, `uv.lock` and `vercel.json`, so that file is never uploaded.
 
 After deploying, check `/health`, the public pages, and that V1's own `/health` is unchanged.
