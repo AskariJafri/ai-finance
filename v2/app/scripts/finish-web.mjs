@@ -1,12 +1,24 @@
 // Runs after `expo export`: adds security headers, robots.txt and a sitemap to
 // dist/. Inline scripts are allowed by hash, so no 'unsafe-inline' for scripts.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const site = (process.env.EXPO_PUBLIC_SITE_URL ?? "http://localhost:8081").replace(/\/$/, "");
 const api = new URL(process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8020").origin;
 const out = join(import.meta.dirname, "..", "dist");
 for (const f of ["_sitemap.html", "(app)"]) rmSync(join(out, f), { recursive: true, force: true });
+// Vercel never uploads a folder called node_modules, which is where Expo puts the fonts.
+const vendor = join(out, "assets", "node_modules");
+if (existsSync(vendor)) {
+  renameSync(vendor, join(out, "assets", "vendor"));
+  for (const f of readdirSync(out, { recursive: true }).filter((f) => /\.(js|html|css)$/.test(f))) {
+    const text = readFileSync(join(out, f), "utf8");
+    if (text.includes("assets/node_modules")) writeFileSync(join(out, f), text.replaceAll("assets/node_modules", "assets/vendor"));
+  }
+}
+// A stale cache once kept an old address in the bundle. Never ship that.
+const js = readdirSync(out, { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(out, f), "utf8")).join("");
+for (const url of [api, site]) if (!js.includes(url)) throw new Error(`The bundle doesn't contain ${url}. Build again with a clean cache.`);
 const hashes = new Set();
 for (const f of readdirSync(out, { recursive: true }).filter((f) => f.endsWith(".html"))) {
   for (const m of readFileSync(join(out, f), "utf8").matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
