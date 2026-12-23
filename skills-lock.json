@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "skills": {
+    "api-design-principles": {
+      "source": "wshobson/agents",
+      "sourceType": "github",
+      "skillPath": "plugins/backend-development/skills/api-design-principles/SKILL.md",
+      "computedHash": "be8d63ffae30e1d5d420f3bc3526beb0cea354b758765befe8a6e463a0d1f1d5"
+    },
+    "copywriting": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/copywriting/SKILL.md",
+      "computedHash": "d48c47150b090bde9b0b82156a262d75eb3ffb2fad0d1256a1dbde0cf41cf901"
+    },
+    "onboarding": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/onboarding/SKILL.md",
+      "computedHash": "9fd476e7cefbc856f0c9c43e5c111bb093ec5616f6c32221809d6b85160f0a53"
+    },
+    "postgresql-table-design": {
+      "source": "wshobson/agents",
+      "sourceType": "github",
+      "skillPath": "plugins/database-design/skills/postgresql-table-design/SKILL.md",
+      "computedHash": "d9832627098bddf570aef2219092625faf6b2a14aeeb0f6fb96ed691a020100a"
+    },
+    "pricing": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/pricing/SKILL.md",
+      "computedHash": "c6e59f22ee2ce947d40a28324dcbd55d0b94914b6c73b2b27a6d1d4a58ad25a3"
+    },
+    "product-marketing": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/product-marketing/SKILL.md",
+      "computedHash": "ba632e315cb8fdd6d9f6cc247d014fdc0ac5a95e62a6ee6ca7cf3b071ba95422"
+    },
+    "seo-technical": {
+      "source": "AgriciDaniel/claude-seo",
+      "sourceType": "github",
+      "skillPath": "skills/seo-technical/SKILL.md",
+      "computedHash": "1765aa71bba50bf5c9cfd28e8cdc4a4a5216e9c77af7832c82bd8cf535a47501"
+    },
+    "ui-ux-pro-max": {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "computedHash": "381599cd05f3da61ba30e27ae84056b17b50437d8938f139746f11a16d5b78df"
+    }
+  }
+}
