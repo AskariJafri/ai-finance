@@ -36,12 +36,12 @@ async def connections(user: UserId, db: DB) -> dict[str, Any]:
 
 class LinkStart(BaseModel):
     redirect: str = Field(max_length=300)
-    mobile: bool = False
+    mobile: bool = False  # sent by installed apps; not used
 
 
 @router.post("/connections/link")
 async def link_start(body: LinkStart, user: UserId, db: DB) -> dict[str, Any]:
-    return await banks.start_link(db, user, body.redirect, body.mobile)
+    return await banks.start_link(db, user, body.redirect)
 
 
 @router.post("/connections/link/{attempt_id}")
@@ -54,7 +54,7 @@ async def reconnect(
     connection_id: uuid.UUID, body: LinkStart, user: UserId, db: DB
 ) -> dict[str, str]:
     await rate_limit(db, "reconnect", str(user), 10, 10)
-    return await banks.reconnect(db, user, connection_id, body.redirect, body.mobile)
+    return await banks.reconnect(db, user, connection_id, body.redirect)
 
 
 @router.delete("/connections/{connection_id}", status_code=204)

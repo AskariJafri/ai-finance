@@ -91,14 +91,20 @@ def _check_return(redirect: str) -> None:
         raise Invalid("Unknown return address.")
 
 
+def _hosted(redirect: str) -> dict[str, Any]:
+    # Never Plaid's "mobile app" mode, even from the app: it is refused without a
+    # redirect_uri registered in Plaid's dashboard. The app opens a browser tab.
+    return {"completion_redirect_uri": redirect, "is_mobile_app": False}
+
+
 async def reconnect(
-    session: AsyncSession, user_id: uuid.UUID, id_: uuid.UUID, redirect: str, mobile: bool
+    session: AsyncSession, user_id: uuid.UUID, id_: uuid.UUID, redirect: str
 ) -> dict[str, str]:
     """A page to sign in to a linked bank again. The link and its history stay."""
     _check_return(redirect)
     p = v1.plaid_items
     if await session.scalar(select(p.c.id).where(p.c.id == id_, p.c.user_id == user_id)):
-        body = {"redirect_uri": redirect, "is_mobile_app": mobile}
+        body = {"redirect_uri": redirect, "is_mobile_app": False}  # see _hosted
         link = await V1Client(session, user_id).call("POST", "/plaid/link/reconnect", json=body)
         return {"url": link["url"]}
     conn = await session.scalar(
@@ -116,15 +122,13 @@ async def reconnect(
             "country_codes": settings.plaid_country_codes.split(","),
             "user": {"client_user_id": str(user_id)},
             "access_token": decrypt(conn.token_encrypted),
-            "hosted_link": {"completion_redirect_uri": redirect, "is_mobile_app": mobile},
+            "hosted_link": _hosted(redirect),
         },
     )
     return {"url": data["hosted_link_url"]}
 
 
-async def start_link(
-    session: AsyncSession, user_id: uuid.UUID, redirect: str, mobile: bool
-) -> dict[str, Any]:
+async def start_link(session: AsyncSession, user_id: uuid.UUID, redirect: str) -> dict[str, Any]:
     profile = await profile_for(session, user_id)
     count = await session.scalar(
         select(func.count()).where(Connection.user_id == user_id, Connection.kind == "plaid")
@@ -140,7 +144,7 @@ async def start_link(
             "products": ["transactions"],
             "transactions": {"days_requested": 365},
             "user": {"client_user_id": str(user_id)},
-            "hosted_link": {"completion_redirect_uri": redirect, "is_mobile_app": mobile},
+            "hosted_link": _hosted(redirect),
         },
     )
     attempt = LinkAttempt(

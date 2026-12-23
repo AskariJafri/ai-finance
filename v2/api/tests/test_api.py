@@ -993,7 +993,7 @@ async def test_reconnect_keeps_the_link_for_v1_and_v2_banks(me, join, bank, outs
     t = await me("GET", "/today")
     path = f"/connections/{t['refused_bank_id']}/reconnect"
     assert (await me("POST", path, json=back))["url"] == "https://bank.test/x"
-    assert outside.calls[-1][3] == {"redirect_uri": back["redirect"], "is_mobile_app": True}
+    assert outside.calls[-1][3] == {"redirect_uri": back["redirect"], "is_mobile_app": False}
     assert not any("link/exchange" in c[2] for c in outside.calls)
     await me("POST", path, 422, json={"redirect": "https://evil.test/", "mobile": False})
     stranger = await join()
@@ -1007,3 +1007,7 @@ async def test_reconnect_keeps_the_link_for_v1_and_v2_banks(me, join, bank, outs
     assert r["url"].startswith("https://")
     sent = outside.calls[-1][3]
     assert sent["access_token"] == "at-secret" and "products" not in sent
+    # Plaid answers INVALID_FIELD to "mobile app" links without a registered address.
+    started = [b for _, _, p, b in outside.calls if p == "/link/token/create"]
+    assert len(started) == 2
+    assert all(b["hosted_link"]["is_mobile_app"] is False for b in started)
