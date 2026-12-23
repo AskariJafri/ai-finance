@@ -19,7 +19,12 @@ from app.integrations.plaid.gateway import PlaidGateway
 from app.repositories.accounts import AccountRepository
 from app.repositories.plaid_credentials import PlaidCredentialRepository
 from app.repositories.plaid_items import PlaidItemRepository
-from app.schemas.plaid import ExchangeResponse, LinkTokenResponse, SyncResponse
+from app.schemas.plaid import (
+    ExchangeResponse,
+    LinkTokenResponse,
+    ReconnectResponse,
+    SyncResponse,
+)
 from app.services.transaction_service import ApplyResult, TransactionService
 
 logger = get_logger(__name__)
@@ -54,6 +59,27 @@ class PlaidService:
         gateway = await self._gateway_for(user_id)
         link_token, expiration = await gateway.create_link_token(str(user_id))
         return LinkTokenResponse(link_token=link_token, expiration=expiration)
+
+    async def create_reconnect_link(
+        self, user_id: uuid.UUID, redirect_uri: str | None, is_mobile_app: bool
+    ) -> ReconnectResponse | None:
+        """A page to sign in to the linked bank again. ``None`` if none is linked.
+
+        Unlike linking again, which replaces the item and deletes its
+        transactions, this writes nothing here: the same access token works
+        once the user finishes.
+        """
+        items = await self.items.list_for_user(user_id)
+        if not items:
+            return None
+        gateway = await self._gateway_for(user_id)
+        url, expiration = await gateway.create_reconnect_link(
+            str(user_id),
+            self.cipher.decrypt(items[0].access_token_encrypted),
+            redirect_uri,
+            is_mobile_app,
+        )
+        return ReconnectResponse(url=url, expiration=expiration)
 
     async def exchange_public_token(
         self,

@@ -60,10 +60,20 @@ class PlaidSyncResult:
     has_more: bool = False
 
 
+class PlaidLinkError(Exception):
+    """Plaid would not open a bank sign-in page. The message is safe to show."""
+
+
 @runtime_checkable
 class PlaidGateway(Protocol):
     async def create_link_token(self, user_id: str) -> tuple[str, str | None]:
         """Return (link_token, expiration_iso)."""
+        ...
+
+    async def create_reconnect_link(
+        self, user_id: str, access_token: str, redirect_uri: str | None, is_mobile_app: bool
+    ) -> tuple[str, str | None]:
+        """Return (url, expiration_iso) of a page that repairs an existing link."""
         ...
 
     async def exchange_public_token(self, public_token: str) -> PlaidExchangeResult: ...

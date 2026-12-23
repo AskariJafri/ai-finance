@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from app.api.deps import CurrentUser, PlaidServiceDep
 from app.core.logging import get_logger
+from app.integrations.plaid.gateway import PlaidLinkError
 from app.schemas.plaid import (
     ExchangeRequest,
     ExchangeResponse,
     LinkTokenResponse,
+    ReconnectRequest,
+    ReconnectResponse,
     SyncResponse,
 )
 
@@ -18,6 +21,20 @@ router = APIRouter(prefix="/plaid", tags=["plaid"])
 @router.post("/link/token", response_model=LinkTokenResponse)
 async def create_link_token(user: CurrentUser, plaid: PlaidServiceDep) -> LinkTokenResponse:
     return await plaid.create_link_token(user.id)
+
+
+@router.post("/link/reconnect", response_model=ReconnectResponse)
+async def reconnect(
+    body: ReconnectRequest, user: CurrentUser, plaid: PlaidServiceDep
+) -> ReconnectResponse:
+    """Sign in to the already linked bank again, keeping its transactions."""
+    try:
+        link = await plaid.create_reconnect_link(user.id, body.redirect_uri, body.is_mobile_app)
+    except PlaidLinkError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if link is None:
+        raise HTTPException(status_code=404, detail="No bank is linked.")
+    return link
 
 
 @router.post("/link/exchange", response_model=ExchangeResponse)
