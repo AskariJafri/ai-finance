@@ -27,9 +27,13 @@ v2/app (Expo Router: static web + Android) ──► v2/api (FastAPI) ──► 
 
 ## Sessions
 
-V1 checks the password. V2 issues a 15-minute access token and a rotating 30-day refresh token (stored as a hash). Reusing an old refresh token ends the session. V1's tokens are stored encrypted. Rate limits live in Postgres, because serverless instances share no memory.
+V1 checks the password. V2 issues a 15-minute access token and a numbered, signed refresh token that changes on each use. An older number turning up means someone has a copy, so the session ends. Sessions last 30 days without use and 180 days at most. An account disabled in V1 is closed in V2 at once. V1's tokens are stored encrypted. Rate limits live in Postgres, because serverless instances share no memory.
 
 On the web, the refresh token is in `localStorage`: the app and API are on different sites, so a cookie would be blocked as third-party. The page's security policy allows only its own scripts, by hash. Putting both under one custom domain would allow an HttpOnly cookie, and is worth doing before a public launch.
+
+## Orders
+
+An approval is recorded before it is sent and is sent at most once. If V1's reply is lost, the order is marked `unknown` and can only be sent again after the person confirms they checked their broker.
 
 ## AI
 
