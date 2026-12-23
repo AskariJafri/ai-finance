@@ -28,21 +28,24 @@ const Cell = ({ children }: { children: React.ReactNode }) => { const wide = use
 type Suggestion = { income_cents: number; items: { category_id: string; name: string; bucket: string; average_cents: number; amount_cents: number }[] };
 function BudgetsTab() {
   const q = useApi<Budgets>("/budgets");
+  const bills = useApi<Bills>("/bills");
   const [edit, setEdit] = useState<Partial<Budget> | null>(null);
   const [pick, setPick] = useState(false);
   const [start, setStart] = useState(false);
   return (
     <Load q={q} rows={6}>{(d) => {
+      const due = (bills.data?.calendar ?? []).filter((b) => b.date.slice(0, 7) === d.month.slice(0, 7)).reduce((s, b) => s + b.cents, 0);
       const used = d.budgets.reduce((s, b) => s + b.spent_cents, 0), total = d.budgets.reduce((s, b) => s + b.available_cents, 0);
       return (
         <>
           {d.budgets.length === 0 ? (
-            <Card><Empty title="Set limits you can keep" text="Start from what you’ve actually spent over the last three months, trimmed to fit 50% needs, 30% wants and 20% savings. You can change every amount." action={<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}><Button label="Start from my spending" onPress={() => setStart(true)} /><Button kind="soft" label="Add one myself" onPress={() => setPick(true)} /></View>} /></Card>
+            <Card><Empty title="Set limits you can keep" text="Start from what you’ve actually spent over the last three months, with room for savings. Bills keep their full amount. You can change every amount." action={<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}><Button label="Start from my spending" onPress={() => setStart(true)} /><Button kind="soft" label="Add one myself" onPress={() => setPick(true)} /></View>} /></Card>
           ) : (
             <>
               <Card>
                 <Head title={month(d.month)} right={<Button small kind="soft" icon={Plus} label="Add" hint="Add a budget" onPress={() => setPick(true)} />} />
                 <Txt size="xl" w="heavy" num>{total - used >= 0 ? `${money(total - used)} left` : `${money(used - total)} over`}</Txt>
+                {due > 0 ? <Txt w="semi" num>{money(due, { round: true })} in bills is still due this month.</Txt> : null}
                 <Progress label="All budgets used" value={total ? used / total : 0} tone={used > total ? "bad" : "chart"} mark={d.elapsed} />
                 <Txt color="soft" num>{money(used)} of {money(total)} used. The line marks today. {money(d.unbudgeted_cents)} went to categories without a budget.</Txt>
               </Card>

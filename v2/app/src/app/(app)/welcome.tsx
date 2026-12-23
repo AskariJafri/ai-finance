@@ -18,7 +18,7 @@ function Form({ me }: { me: Me }) {
   const conns = useApi<{ connections: Connection[] }>("/connections");
   const [buffer, setBuffer] = useState(toInput(me.buffer_cents));
   const [pay, setPay] = useState(me.next_payday ?? "");
-  const [every, setEvery] = useState<"auto" | "7" | "14" | "30">("auto");
+  const [every, setEvery] = useState<"auto" | "7" | "14" | "15" | "30">("auto");
   const [bad, setBad] = useState<{ buffer?: string; pay?: string }>({});
   const has = (conns.data?.connections.length ?? 0) > 0;
   const save = useSend((v: object) => api<Partial<Me>>("PATCH", "/me", v), { onDone: (r) => {
@@ -38,8 +38,8 @@ function Form({ me }: { me: Me }) {
       <Card><Head title="How much do you always want left?" /><Field label="Safety buffer" prefix="$" inputMode="decimal" value={buffer} onChangeText={(v) => { setBuffer(v); setBad({}); }} error={bad.buffer} hint="Headroom never counts this as money to spend." /></Card>
       <Card>
         <Head title="When are you paid?" />
-        <Segmented label="Pay schedule" value={every} onChange={setEvery} options={[{ value: "auto", label: "Work it out" }, { value: "7", label: "Weekly" }, { value: "14", label: "Every two weeks" }, { value: "30", label: "Monthly" }]} />
-        {every === "auto" ? <Txt color="soft">Headroom looks for regular pay in your transactions.</Txt> : <View><Field label="Next payday" date value={pay} onChangeText={(v) => { setPay(v); setBad({}); }} error={bad.pay} /></View>}
+        <Segmented label="Pay schedule" value={every} onChange={setEvery} options={[{ value: "auto", label: "Work it out" }, { value: "7", label: "Weekly" }, { value: "14", label: "Every two weeks" }, { value: "15", label: "Twice a month" }, { value: "30", label: "Monthly" }]} />
+        {every === "auto" ? <Txt color="soft">Headroom looks for regular pay in your transactions.</Txt> : <View><Field label="Next payday" date value={pay} onChangeText={(v) => { setPay(v); setBad({}); }} hint={every === "15" ? "Pick the next one. Headroom assumes the 1st and 15th, or the 15th and month-end." : undefined} error={bad.pay} /></View>}
       </Card>
       <Button label={has ? "See my headroom" : "Next: add an account"} busy={save.isPending} onPress={submit} />
     </Page>

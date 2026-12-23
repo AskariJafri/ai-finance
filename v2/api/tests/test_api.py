@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import uuid
@@ -133,6 +134,35 @@ async def test_refresh_rotation_and_reuse(api, me):
     await me("GET", "/me", 401)  # the access token dies with the session
 
 
+async def test_stolen_refresh_token_ends_the_session(api, me):
+    async def rotate(t):
+        return await api.post("/api/auth/refresh", json={"refresh_token": t})
+
+    stolen = me.tokens["refresh_token"]
+    a = (await rotate(stolen)).json()["refresh_token"]
+    b = (await rotate(a)).json()["refresh_token"]  # the thief moves two steps on
+    assert (await rotate(stolen)).json()["code"] == "token_reused"
+    assert (await rotate(b)).status_code == 401
+
+
+async def test_tabs_refreshing_together_agree(api, me):
+    body = {"refresh_token": me.tokens["refresh_token"]}
+    rs = await asyncio.gather(*(api.post("/api/auth/refresh", json=body) for _ in range(4)))
+    tokens = {r.json()["refresh_token"] for r in rs}
+    assert len(tokens) == 1
+    sid = tokens.pop()
+    forged = sid[:-1] + ("0" if sid[-1] != "0" else "1")
+    assert (await api.post("/api/auth/refresh", json={"refresh_token": forged})).status_code == 401
+    assert (await api.post("/api/auth/refresh", json={"refresh_token": sid})).status_code == 200
+
+
+async def test_account_disabled_in_v1_is_closed_here(api, me, bank):
+    await bank.conn.execute("update public.users set is_active=false where id=$1", me.id)
+    await me("GET", "/me", 401)
+    r = await api.post("/api/auth/refresh", json={"refresh_token": me.tokens["refresh_token"]})
+    assert r.status_code == 401
+
+
 async def test_sign_out_and_bad_tokens(api, me):
     await me("POST", "/auth/sign-out", 204)
     await me("GET", "/me", 401)
@@ -144,10 +174,10 @@ async def test_sign_out_and_bad_tokens(api, me):
 async def test_secrets_are_encrypted_at_rest(me):
     conn = await asyncpg.connect(ADMIN_DB)
     row = await conn.fetchrow("select * from v2.v1_credentials where user_id=$1", me.id)
-    s = await conn.fetchval("select refresh_hash from v2.sessions where user_id=$1", me.id)
+    s = [dict(r) for r in await conn.fetch("select * from v2.sessions where user_id=$1", me.id)]
     await conn.close()
     assert not row["access_encrypted"].startswith("ey")
-    assert s != me.tokens["refresh_token"]
+    assert me.tokens["refresh_token"] not in str(s)
 
 
 async def test_validation_never_echoes_input(api):
@@ -171,7 +201,10 @@ async def test_money_screens_survive_v1_outage(me, bank, outside):
 async def test_v1_token_refresh_then_broken(me, outside):
     outside.expired = True
     assert await me("GET", "/v1/invest/portfolio")
-    outside.expired, outside.refresh_ok = True, False
+    outside.expired, outside.refresh_ok, outside.refresh_status = True, False, 429
+    await me("GET", "/v1/invest/portfolio", 503)  # busy is not the same as refused
+    assert (await me("GET", "/me"))["v1_connected"] is True
+    outside.refresh_status = 401
     assert (await me("GET", "/v1/invest/portfolio", 409))["code"] == "v1_sign_in_needed"
     assert (await me("GET", "/me"))["v1_connected"] is False
 
@@ -246,7 +279,7 @@ async def test_edit_remember_undo_never_touches_v1(me, bank):
         "select category_id from transactions where id=$1", uuid.UUID(a[3:])
     )
     assert v1 is None
-    await me("POST", "/transactions/undo", 204, json={"rows": r["undo"], "forget": r["remembered"]})
+    await me("POST", "/transactions/undo", 204, json={"rows": r["undo"], "rules": r["remembered"]})
     assert all(x["category"] is None for x in (await me("GET", "/transactions"))["items"])
 
 
@@ -620,8 +653,45 @@ async def test_orders_need_explicit_confirmation(me, bank, outside):
 async def test_failed_approval_is_not_retried(me, bank, outside):
     oid = uuid.uuid4()
     outside.v1[("POST", f"/brokerage/orders/{oid}/approve")] = (500, {})
-    await me("POST", f"/orders/{oid}/approve", 503, json={"confirm": True})
-    assert sum("approve" in p for _, _, p, _ in outside.calls) == 1
+    go, sent = {"confirm": True}, lambda: sum("approve" in p for _, _, p, _ in outside.calls)
+    for _ in range(3):  # V1 may have placed it: pressing again must not send it twice
+        r = await me("POST", f"/orders/{oid}/approve", 409, json=go)
+        assert r["code"] == "order_unknown" and "Check your broker" in r["message"]
+    assert sent() == 1
+    outside.v1[("POST", f"/brokerage/orders/{oid}/approve")] = {"status": "submitted"}
+    await me("POST", f"/orders/{oid}/approve", json=go | {"checked_broker": True})
+    r = await me("POST", f"/orders/{oid}/approve", 409, json=go | {"checked_broker": True})
+    assert r["code"] == "order_sent" and sent() == 2
+
+
+async def test_refused_order_can_be_tried_again(me, bank, outside):
+    oid = uuid.uuid4()
+    url = ("POST", f"/brokerage/orders/{oid}/approve")
+    outside.v1[url] = {"status": "failed", "status_detail": "Not tradable."}
+    assert (await me("POST", f"/orders/{oid}/approve", json={"confirm": True}))[
+        "status"
+    ] == "failed"
+    outside.v1[url] = (422, {"detail": "Connect a broker first."})
+    await me("POST", f"/orders/{oid}/approve", 422, json={"confirm": True})
+    outside.v1_down = True
+    r = await me("POST", f"/orders/{oid}/approve", 409, json={"confirm": True})
+    assert r["code"] == "order_unknown"
+
+
+async def test_every_investing_write_is_audited(me, bank, outside):
+    x = uuid.uuid4()
+    for method, path in [
+        ("POST", f"/invest/orders/proposed/{x}/executed"),
+        ("POST", f"/invest/orders/proposed/{x}/reject"),
+        ("POST", f"/brokerage/orders/{x}/refresh"),
+        ("DELETE", f"/invest/watchlist/{x}"),
+        ("DELETE", f"/invest/holdings/{x}"),
+        ("PUT", "/invest/cash"),
+    ]:
+        outside.v1[(method, path)] = {}
+        await me(method, f"/v1{path}", json={})
+    n = await bank.conn.fetchval("select count(*) from v2.audit_log where user_id=$1", me.id)
+    assert n == 6
 
 
 # --- jobs, export, erase -----------------------------------------------------------------------------------
@@ -668,11 +738,28 @@ async def test_health(api):
     assert r.json() == {"status": "ok", "database": True, "v1_schema": True}
 
 
-def test_production_refuses_weak_settings():
+def test_production_refuses_weak_settings(monkeypatch):
     from headroom.config import Settings
 
-    with pytest.raises(ValueError, match="SESSION_SECRET"):
-        Settings(environment="production", _env_file=None)
+    good = {
+        "session_secret": "s" * 40,
+        "encryption_key": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU=",
+        "database_ssl": True,
+        "trust_proxy_headers": True,
+        "cron_secret": "c" * 30,
+        "cors_origins": "https://app.example.com",
+        "v1_api_url": "https://v1.example.com/api/v1",
+    }
+    Settings(environment="production", _env_file=None, **good)
+    for name, bad in [
+        ("session_secret", "a"), ("encryption_key", "nope"), ("database_ssl", False),
+        ("trust_proxy_headers", False), ("cron_secret", ""), ("cors_origins", "*"),
+    ]:  # fmt: skip
+        with pytest.raises(ValueError, match=name.upper()):
+            Settings(environment="production", _env_file=None, **good | {name: bad})
+    monkeypatch.setenv("VERCEL", "1")
+    with pytest.raises(ValueError, match="ENVIRONMENT"):
+        Settings(environment="local", _env_file=None)
 
 
 def test_v1_schema_fixture_has_no_rows():
@@ -682,3 +769,187 @@ def test_v1_schema_fixture_has_no_rows():
 
 def test_month_start():
     assert month_start(T).day == 1
+
+
+# --- found by the independent reviews ------------------------------------------------
+async def test_card_payment_pairs_when_v1_flagged_one_side(me, bank):
+    card = await bank.open(me, type="credit")
+    await bank.txn(me, card, ago(20), 150000, "SOFA SHOP", "shopping")
+    await bank.txn(me, card, ago(5), -150000, "PAYMENT THANK YOU", transfer=True)
+    text = f"Date,Description,Amount\n{ago(5)},TD VISA PREAUTH PYMT,-1500.00\n"
+    await me("POST", "/import", json={"text": text, "account_name": "Chq", "balance_cents": 1})
+    assert (await me("GET", "/transactions"))["spend_cents"] == 150000
+
+
+async def test_refund_agrees_on_every_screen(me, bank):
+    acc = await bank.open(me)
+    first = month_start(T)
+    await bank.txn(me, acc, first - timedelta(days=9), 30000, "GADGETS", "shopping")
+    await bank.txn(me, acc, first, -30000, "GADGETS")
+    await bank.txn(me, acc, first, 50000, "SOFAS", "shopping")
+    for n in (1, 2):
+        now = (await me("GET", f"/months?count={n}"))[-1]
+        assert (now["spend_cents"], now["income_cents"]) == (20000, 0)
+    cat = str(await bank.cat("shopping"))
+    await me("PUT", "/budgets", json=[{"category_id": cat, "amount_cents": 60000}])
+    assert (await me("GET", "/budgets"))["budgets"][0]["spent_cents"] == 20000
+
+
+async def test_refund_of_an_excluded_purchase_is_excluded(me, bank):
+    acc = await bank.open(me)
+    t = await bank.txn(me, acc, ago(9), 100000, "GADGETS", "shopping")
+    await bank.txn(me, acc, ago(4), -100000, "GADGETS")
+    await bank.txn(me, acc, ago(3), 25000, "SHOES", "shopping")
+    await edit(me, [t], excluded=True)
+    assert (await me("GET", "/transactions"))["spend_cents"] == 25000
+
+
+async def test_changing_a_budget_keeps_its_history(me, bank):
+    acc = await bank.open(me)
+    m0, cat = month_start(T), str(await bank.cat("shopping"))
+    for i in range(1, 7):
+        await bank.txn(me, acc, add_months(m0, -i), 50000, "SHOPS", "shopping")
+    row = {"category_id": cat, "amount_cents": 50000, "rollover": True}
+    await me("PUT", "/budgets", json=[row])
+    await bank.conn.execute(
+        "update v2.budgets set start_month=$1 where user_id=$2", add_months(m0, -6), me.id
+    )
+    await me("PUT", "/budgets", json=[row | {"amount_cents": 60000}])
+    b = (await me("GET", "/budgets"))["budgets"][0]
+    assert (b["carried_cents"], b["available_cents"]) == (0, 60000)
+
+
+async def test_stale_split_returns_to_review(me, bank):
+    acc = await bank.open(me)
+    t = await bank.txn(me, acc, ago(3), 10000, "COSTCO", "groceries")
+    a, b = str(await bank.cat("groceries")), str(await bank.cat("shopping"))
+    parts = [{"category_id": a, "amount_cents": 3000}, {"category_id": b, "amount_cents": 7000}]
+    await edit(me, [t], splits=parts)
+    for cents in (12000, 0):
+        await bank.conn.execute(
+            "update public.transactions set amount_cents=$1 where id=$2", cents, uuid.UUID(t[3:])
+        )
+        r = await me("GET", "/transactions")
+        assert r["total"] == 1 and r["spend_cents"] == cents
+    await bank.conn.execute(
+        "update public.transactions set amount_cents=12000 where id=$1", uuid.UUID(t[3:])
+    )
+    assert "uncategorized" in {i["kind"] for i in await me("GET", "/review")}
+
+
+async def test_edit_follows_a_pending_purchase(me, bank, outside):
+    plaid_script(outside)
+    await me("POST", f"/connections/link/{await link(me)}")
+    old = (await me("GET", "/transactions"))["items"][0]
+    await edit(me, [old["id"]], excluded=True, note="work")
+    page = outside.plaid["/transactions/sync"]
+    page = page({}) if callable(page) else page
+    was = await bank.conn.fetchrow("select * from v2.transactions where user_id=$1", me.id)
+    account = await bank.conn.fetchval(
+        "select external_id from v2.accounts where user_id=$1", me.id
+    )
+    new = {"account_id": account, "transaction_id": f"p-{uuid.uuid4()}", "name": "Loblaws",
+           "merchant_name": "Loblaws", "amount": 60.0, "iso_currency_code": "CAD",
+           "date": str(T), "pending": False, "pending_transaction_id": was["external_id"]}  # fmt: skip
+    outside.plaid["/transactions/sync"] = page | {
+        "added": [new], "modified": [], "removed": [{"transaction_id": was["external_id"]}],
+    }  # fmt: skip
+    await me("POST", "/sync")
+    (x,) = (await me("GET", "/transactions"))["items"]
+    assert (x["cents"], x["note"], x["excluded"]) == (6000, "work", True)
+
+
+async def test_hand_typed_bill_is_not_charged_twice(me, bank):
+    chq, _ = await household(bank, me)
+    before = {p["key"]: p["cents"] for p in (await me("GET", "/today"))["headroom"]["parts"]}
+
+    async def add(name, cents, on):
+        body = {"name": name, "amount_cents": cents, "every": "monthly", "next_date": str(on)}
+        await me("POST", "/bills", 201, json=body)
+
+    await bank.txn(me, chq, ago(2), 90000, "KIDS PLACE", "rent")
+    await add("Daycare", 90000, ago(2))  # already paid
+    await add("My rent", 150000, T + timedelta(days=5))  # already detected
+    after = {p["key"]: p["cents"] for p in (await me("GET", "/today"))["headroom"]["parts"]}
+    assert after["bills"] == before["bills"]
+
+
+async def test_yearly_bill_is_forecast(me, bank):
+    acc = await bank.open(me)
+    due = T + timedelta(days=3)
+    for y in (1, 2):
+        await bank.txn(me, acc, add_months(due, -12 * y), 180000, "INSURE CO", "insurance")
+    (s,) = (await me("GET", "/bills"))["series"]
+    assert s["every"] == "yearly" and s["next_date"] == str(due)
+
+
+async def test_unnamed_pay_is_asked_about(me, bank):
+    acc = await bank.open(me)
+    for i in range(9):
+        last = await bank.txn(me, acc, ago(4 + 14 * i), -200000, "NORTHWIND PAYROLL")
+    salary = str(await bank.cat("salary", "INCOME"))
+    t = await me("GET", "/today")
+    assert t["likely_pay"]["name"] == "NORTHWIND PAYROLL" and not t["headroom"]["until_is_payday"]
+    assert t["likely_pay"]["category_id"] == salary and last
+    await edit(me, [t["likely_pay"]["id"]], category_id=salary, remember=True)
+    t = await me("GET", "/today")
+    assert t["likely_pay"] is None and t["headroom"]["until_is_payday"]
+
+
+async def test_undo_restores_the_earlier_rule(me, bank):
+    acc = await bank.open(me)
+    t = await bank.txn(me, acc, ago(1), 100, "CORNER SHOP")
+    a, b = str(await bank.cat("groceries")), str(await bank.cat("shopping"))
+    await edit(me, [t], category_id=a, remember=True)
+    r = await edit(me, [t], category_id=b, remember=True)
+    undo = {"rows": r["undo"], "rules": r["remembered"]}
+    await me("POST", "/transactions/undo", 204, json=undo)
+    assert [x["category"] for x in await me("GET", "/rules")] == ["Groceries"]
+
+
+async def test_hostile_csv_is_quick_and_refused(me):
+    import time
+
+    start = time.perf_counter()
+    for cell in ("1e999000", "Infinity", "1e30", "NaN", "9" * 400):
+        text = "Date,Description,Amount\n" + f"2026-01-02,x,{cell}\n" * 40
+        await me("POST", "/import/preview", 422, json={"text": text})
+    big = 'Date,Description,Amount\n2026-01-02,"' + "x" * 200_000 + '",1\n'
+    await me("POST", "/import/preview", 422, json={"text": big})
+    assert time.perf_counter() - start < 3
+
+
+async def test_erase_when_the_bank_refuses(me, bank, outside):
+    for i in range(3):
+        await bank.conn.execute(
+            "insert into v2.connections(id,user_id,kind,name,item_id,token_encrypted,status)"
+            " values($1,$2,'plaid',$3,$4,$5,'active')",
+            uuid.uuid4(), me.id, f"Bank {i}", uuid.uuid4().hex, _token(),
+        )  # fmt: skip
+    outside.plaid["/item/remove"] = (400, {"error_code": "INTERNAL_SERVER_ERROR"})
+    r = await me("POST", "/erase", json={"password": "correct horse"})
+    assert r["erased"] and len(r["bank_access_not_revoked"]) == 3
+
+
+def _token():
+    from headroom.security import encrypt
+
+    return encrypt("access-token")
+
+
+async def test_one_person_cannot_spend_everyones_ai(me, bank, outside):
+    acc = await bank.open(me)
+    await bank.txn(me, acc, ago(1), 100, "WHO KNOWS")
+    outside.llm = "{}"
+    for i in range(9):
+        await me("POST", "/review/suggest", 200 if i < 8 else 429)
+    for i in range(16):
+        await me("POST", "/ask", 200 if i < 15 else 402, json={"question": "How much is left?"})
+        await me("DELETE", "/ask", 204)
+
+
+async def test_export_covers_what_the_user_made(me, bank):
+    await me("POST", "/categories", 201, json={"name": "Dog care"})
+    x = await me("GET", "/export")
+    assert x["categories"][0]["name"] == "Dog care"
+    assert {"chat", "accounts", "connections", "balance_snapshots", "review_items"} <= set(x)

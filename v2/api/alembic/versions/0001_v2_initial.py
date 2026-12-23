@@ -94,6 +94,7 @@ def upgrade() -> None:
         sa.Column("amount_cents", sa.BigInteger(), nullable=False),
         sa.Column("rollover", sa.Boolean(), nullable=False),
         sa.Column("start_month", sa.Date(), nullable=False),
+        sa.Column("carry_cents", sa.BigInteger(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column(
             "created_at",
@@ -410,10 +411,33 @@ def upgrade() -> None:
         schema="v2",
     )
     op.create_table(
+        "order_approvals",
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("order_id", sa.Uuid(), nullable=False),
+        sa.Column("status", sa.String(length=10), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_order_approvals")),
+        sa.UniqueConstraint(
+            "user_id", "order_id", name=op.f("uq_order_approvals_user_id_order_id")
+        ),
+        schema="v2",
+    )
+    op.create_table(
         "sessions",
         sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("refresh_hash", sa.String(length=64), nullable=False),
-        sa.Column("previous_hash", sa.String(length=64), nullable=True),
+        sa.Column("generation", sa.Integer(), nullable=False),
         sa.Column("rotated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
@@ -432,11 +456,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_sessions")),
-        sa.UniqueConstraint("refresh_hash", name=op.f("uq_sessions_refresh_hash")),
         schema="v2",
-    )
-    op.create_index(
-        op.f("ix_sessions_previous_hash"), "sessions", ["previous_hash"], unique=False, schema="v2"
     )
     op.create_index(op.f("ix_sessions_user_id"), "sessions", ["user_id"], unique=False, schema="v2")
     op.create_table(
@@ -606,8 +626,8 @@ def downgrade() -> None:
     )
     op.drop_table("transaction_overlays", schema="v2")
     op.drop_index(op.f("ix_sessions_user_id"), table_name="sessions", schema="v2")
-    op.drop_index(op.f("ix_sessions_previous_hash"), table_name="sessions", schema="v2")
     op.drop_table("sessions", schema="v2")
+    op.drop_table("order_approvals", schema="v2")
     op.drop_table("rules", schema="v2")
     op.drop_table("review_items", schema="v2")
     op.drop_table("registered_room", schema="v2")

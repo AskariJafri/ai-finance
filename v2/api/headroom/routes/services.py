@@ -67,7 +67,8 @@ class FileIn(BaseModel):
 
 
 @router.post("/import/preview")
-async def preview(body: FileIn, user: UserId) -> dict[str, Any]:
+async def preview(body: FileIn, user: UserId, db: DB) -> dict[str, Any]:
+    await rate_limit(db, "preview", str(user), 60, 10)
     r = banks.parse_file(body.text, body.spending_is_negative, body.day_first)
     return {
         "rows": [{"date": x.date, "name": x.name, "cents": x.cents} for x in r.rows[:8]],
@@ -92,6 +93,7 @@ class ImportIn(FileIn):
 
 @router.post("/import")
 async def import_file(body: ImportIn, user: UserId, db: DB) -> dict[str, Any]:
+    await rate_limit(db, "import", str(user), 30, 10)
     return await banks.import_rows(
         db,
         user,
@@ -144,11 +146,13 @@ async def clear_history(user: UserId, db: DB) -> None:
 class Approval(BaseModel):
     #: The user read the order and pressed the button that names it.
     confirm: Literal[True]
+    #: After a lost reply: they looked at their broker and it is not there.
+    checked_broker: bool = False
 
 
 @router.post("/orders/{order_id}/approve")
 async def approve(order_id: uuid.UUID, body: Approval, user: UserId, db: DB) -> Any:
-    return await investing.approve_order(db, user, order_id)
+    return await investing.approve_order(db, user, order_id, body.checked_broker)
 
 
 @router.api_route("/v1/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])

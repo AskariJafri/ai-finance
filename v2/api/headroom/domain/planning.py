@@ -42,9 +42,15 @@ def budget_state(
     month: date,
     category_id: str,
     spend: dict[tuple[date, str], int],
+    carry: int = 0,
 ) -> BudgetState:
-    """Rollover carries unspent money *and* overspending, since both are real."""
-    carried, m = 0, month_start(start)
+    """Rollover carries unspent money *and* overspending, since both are real.
+
+    ``carry`` is what had built up by ``start``, saved when the budget last
+    changed, so a new amount never rewrites the months before it.
+    """
+    m = month_start(start)
+    carried = carry if rollover and month >= m else 0
     while rollover and m < month:
         carried += amount - spend.get((m, category_id), 0)
         m = add_months(m, 1)

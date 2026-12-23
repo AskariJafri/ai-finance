@@ -24,10 +24,10 @@ export default function Settings() {
     </Page>
   );
 }
-type Every = "auto" | "7" | "14" | "30";
+type Every = "auto" | "7" | "14" | "15" | "30";
 function Money({ me }: { me: Me }) {
   const [buffer, setBuffer] = useState(toInput(me.buffer_cents));
-  const [every, setEvery] = useState<Every>((me.next_payday && ["7", "14", "30"].includes(String(me.pay_every_days)) ? String(me.pay_every_days) : "auto") as Every);
+  const [every, setEvery] = useState<Every>((me.next_payday && ["7", "14", "15", "30"].includes(String(me.pay_every_days)) ? String(me.pay_every_days) : "auto") as Every);
   const [pay, setPay] = useState(me.next_payday ?? "");
   const [bad, setBad] = useState<{ buffer?: string; pay?: string }>({});
   const save = useSend((v: object) => api("PATCH", "/me", v), { done: "Saved." });
@@ -35,8 +35,8 @@ function Money({ me }: { me: Me }) {
     <Card>
       <Head title="Your headroom" />
       <Field label="Safety buffer" prefix="$" inputMode="decimal" value={buffer} onChangeText={(v) => { setBuffer(v); setBad({}); }} error={bad.buffer} hint="Never counted as money to spend." />
-      <View style={{ gap: 6 }}><Txt size="sm" w="bold">Payday</Txt><Segmented label="Pay schedule" value={every} onChange={setEvery} options={[{ value: "auto", label: "Work it out" }, { value: "7", label: "Weekly" }, { value: "14", label: "Every two weeks" }, { value: "30", label: "Monthly" }]} /></View>
-      {every !== "auto" ? <Field label="Next payday" date value={pay} onChangeText={(v) => { setPay(v); setBad({}); }} error={bad.pay} /> : null}
+      <View style={{ gap: 6 }}><Txt size="sm" w="bold">Payday</Txt><Segmented label="Pay schedule" value={every} onChange={setEvery} options={[{ value: "auto", label: "Work it out" }, { value: "7", label: "Weekly" }, { value: "14", label: "Every two weeks" }, { value: "15", label: "Twice a month" }, { value: "30", label: "Monthly" }]} /></View>
+      {every !== "auto" ? <Field label="Next payday" date value={pay} onChangeText={(v) => { setPay(v); setBad({}); }} hint={every === "15" ? "Pick the next one. Headroom assumes the 1st and 15th, or the 15th and month-end." : undefined} error={bad.pay} /> : null}
       <Button small label="Save" busy={save.isPending} onPress={() => {
         const cents = parseCents(buffer);
         const b = { buffer: cents == null || cents < 0 ? "Enter an amount like 200." : undefined, pay: every !== "auto" && !isDay(pay) ? "Enter your next payday." : undefined };

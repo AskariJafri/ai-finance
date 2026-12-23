@@ -3,9 +3,9 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api } from "@/lib/api";
 import { useApi, useSend } from "@/lib/data";
-import { ago, dollars, money, parseCents, percent } from "@/lib/format";
+import { ago, dollars, money, parseCents, percent, plainReason } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
-import type { ActionRun, DeployPlan, Portfolio, Today } from "@/lib/types";
+import type { ActionRun, DeployPlan, Order, Portfolio, Today } from "@/lib/types";
 import { Banner, Button, Card, Check, Columns, Field, Head, Load, Segmented, Tag, Txt } from "@/ui";
 
 type Sizing = "shares" | "dollars";
@@ -26,14 +26,17 @@ function NewMoney({ start }: { start?: string }) {
   const [out, setOut] = useState<string[]>([]);
   const plan = useSend<object, DeployPlan>((v) => api("POST", "/v1/invest/deploy/propose", v), { onDone: () => setOut([]) });
   const accept = useSend((v: object) => api("POST", "/v1/invest/deploy/accept", v), { done: "Draft orders saved. Nothing has been bought.", onDone: () => router.setParams({ tab: "orders" }) });
-  const safe = today.data?.safe_to_invest_cents ?? 0;
+  const orders = useApi<Order[]>("/v1/invest/orders/proposed");
+  // Drafts already waiting have a claim on the same cash.
+  const waiting = Math.round((orders.data ?? []).filter((o) => o.side === "buy" && o.status === "proposed").reduce((n, o) => n + o.est_value, 0) * 100);
+  const safe = Math.max(0, (today.data?.safe_to_invest_cents ?? 0) - waiting);
   const cents = parseCents(amount);
   const d = plan.data;
   const chosen = d?.picks.filter((p) => !out.includes(p.symbol)) ?? [];
   return (
     <Card>
       <Head title="Invest new money" sub="Get a draft you can change. Nothing is bought until you approve an order." />
-      <Field label="Amount" prefix="$" inputMode="decimal" value={amount} onChangeText={(v) => { setAmount(v); setError(null); }} error={error} hint={today.data?.headroom.status === "ok" ? (safe > 0 ? `${money(safe, { round: true })} looks spare in your forecast.` : "Your forecast shows no spare cash right now.") : undefined} />
+      <Field label="Amount" prefix="$" inputMode="decimal" value={amount} onChangeText={(v) => { setAmount(v); setError(null); }} error={error} hint={today.data?.headroom.status === "ok" ? `${safe > 0 ? `${money(safe, { round: true })} looks spare in your forecast` : "Your forecast shows no spare cash right now"}${waiting ? `, after ${money(waiting, { round: true })} in draft orders` : ""}.` : undefined} />
       {cents != null && today.data?.headroom.status === "ok" && cents > safe ? <Banner title="More than your spare cash">Investing this much could leave you short of a bill or your buffer.</Banner> : null}
       <Segmented label="Size orders by" value={sizing} onChange={setSizing} options={SIZES} />
       {sizing === "dollars" ? <Txt size="sm" color="soft">Dollar amounts need a broker that sells part shares. You place these yourself.</Txt> : null}
@@ -46,9 +49,10 @@ function NewMoney({ start }: { start?: string }) {
           {d.picks.map((p) => (
             <View key={p.symbol} style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 8 }}>
               <Check label={`${p.symbol}, ${dollars(p.est_value)}`} sub={`${p.name ? `${p.name}. ` : ""}${d.sizing === "shares" ? `${p.qty} at ${dollars(p.price)}. ` : ""}${sure(p.confidence)}.`} value={!out.includes(p.symbol)} onChange={(v) => setOut(v ? out.filter((s) => s !== p.symbol) : [...out, p.symbol])} />
-              <Txt size="sm" color="soft">{p.rationale}</Txt>
+              <Txt size="sm" color="soft">{plainReason(p.rationale)}</Txt>
             </View>
           ))}
+          {chosen.length ? <Txt>This money needs to be in your brokerage account before you buy. Headroom can’t move it for you.</Txt> : null}
           {chosen.length ? <Button label={`Save ${chosen.length === 1 ? "1 draft order" : `${chosen.length} draft orders`}`} busy={accept.isPending} onPress={() => accept.mutate({ sizing: d.sizing, orders: chosen.map((p) => ({ symbol: p.symbol, qty: p.qty, price: p.price, reason: p.rationale.slice(0, 500) })) })} /> : null}
           <Txt size="sm" color="soft">{d.disclaimer}</Txt>
         </View>
@@ -86,17 +90,16 @@ function Existing() {
           {r && now?.status === "done" ? (
             <View style={{ gap: 12 }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}><Txt size="sm" color="soft">Checked {ago(now.created_at)}</Txt><Source s={r.source} note={r.ai_note} /></View>
-              <Txt>{r.note}</Txt>
-              {r.ai_note ? <Txt size="sm" color="soft">{r.ai_note}</Txt> : null}
-              {r.factors?.breaches.map((b) => <Banner key={b.message} title={b.binding ? "The plan was cut back to limit risk" : "Risk to know about"}>{b.message}</Banner>)}
+              <Txt>{r.factors?.breaches.length ? r.factors.breaches.reduce((n, b) => n.replace(b.message, ""), r.note).trim() : r.note}</Txt>
+              {r.factors?.breaches.map((b) => <Banner key={b.message} title={b.binding ? "The plan was cut back to limit risk" : "Risk to know about"}>{plainReason(b.message)}</Banner>)}
               {r.actions.map((a) => (
                 <View key={a.symbol} style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 8 }}>
                   <Check label={`${DO[a.action]}: ${a.symbol}, ${dollars(a.amount)}`} sub={`${percent(a.current_weight)} of your portfolio now, ${percent(a.projected_weight)} after. ${sure(a.confidence)}.`} value={!out.includes(a.symbol)} onChange={(v) => setOut(v ? out.filter((s) => s !== a.symbol) : [...out, a.symbol])} />
-                  <Txt size="sm" color="soft">{a.reason}</Txt>
+                  <Txt size="sm" color="soft">{plainReason(a.reason)}</Txt>
                 </View>
               ))}
               {chosen.length ? <Button label={`Save ${chosen.length === 1 ? "1 draft order" : `${chosen.length} draft orders`}`} busy={accept.isPending} onPress={() => accept.mutate({ sizing: r.sizing, orders: chosen.map((a) => ({ symbol: a.symbol, side: a.side, amount: a.amount, price: a.price, qty: a.qty, reason: a.reason.slice(0, 500) })) })} /> : null}
-              {r.holds.length ? <><Txt w="bold">Keep as is</Txt>{r.holds.map((h) => <View key={h.symbol}><Txt w="semi">{h.symbol} <Txt size="sm" color="soft">{percent(h.weight, 0)}</Txt></Txt><Txt size="sm" color="soft">{h.reason}</Txt></View>)}</> : null}
+              {r.holds.length ? <><Txt w="bold">Keep as is</Txt>{r.holds.map((h) => <View key={h.symbol}><Txt w="semi">{h.symbol} <Txt size="sm" color="soft">{percent(h.weight, 0)}</Txt></Txt><Txt size="sm" color="soft">{plainReason(h.reason)}</Txt></View>)}</> : null}
               <Txt size="sm" color="soft">{r.disclaimer}</Txt>
             </View>
           ) : null}

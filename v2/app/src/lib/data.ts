@@ -13,7 +13,7 @@ export function useApi<T>(path: string, opts: { enabled?: boolean; poll?: (d: T 
   });
 }
 /** Any write can move any total, so what is on screen reloads after each one. */
-export function useSend<V = void, R = unknown>(run: (v: V) => Promise<R>, opts: { done?: string; onDone?: (r: R, v: V) => void; quiet?: boolean } = {}) {
+export function useSend<V = void, R = unknown>(run: (v: V) => Promise<R>, opts: { done?: string; onDone?: (r: R, v: V) => void; quiet?: boolean; onError?: (e: Error) => void } = {}) {
   const client = useQueryClient();
   const toast = useToast();
   return useMutation<R, Error, V>({
@@ -23,6 +23,6 @@ export function useSend<V = void, R = unknown>(run: (v: V) => Promise<R>, opts: 
       opts.onDone?.(r, v);
       await client.invalidateQueries();
     },
-    onError: (e) => { if (!opts.quiet) toast.show(message(e), { bad: true }); },
+    onError: (e) => { opts.onError?.(e); if (!opts.quiet) toast.show(message(e), { bad: true }); },
   });
 }

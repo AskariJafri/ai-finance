@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import uuid
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -9,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from headroom import limits
@@ -29,6 +30,7 @@ from headroom.models import (
     ReviewDecision,
     Rule,
 )
+from headroom.security import rate_limit
 from headroom.services import ask as ask_service
 from headroom.services import banks, ledger, money, review
 from headroom.services.money import profile_for
@@ -74,6 +76,7 @@ async def today_view(user: UserId, db: DB) -> dict[str, Any]:
             {"date": e.date, "cents": -e.cents, "label": e.label} for e in m.bills if e.date <= soon
         ][:6],
         "everyday_cents": round(m.everyday.mean_cents),
+        "likely_pay": money.likely_pay(m),
         "month": money.month_totals(m.ledger.entries, month)
         | {"last_month_same_point_cents": sum(e.spend_cents for e in prior)},
         "review_count": len(items),
@@ -146,6 +149,7 @@ async def restore(body: Keys, user: UserId, db: DB) -> None:
 @router.post("/review/suggest")
 async def suggest(user: UserId, db: DB) -> dict[str, Any]:
     """Category suggestions. Nothing is applied until the user accepts."""
+    await rate_limit(db, "suggest", str(user), 8, 24 * 60)
     led = await ledger.load(db, user, today() - review.LOOKBACK, today())
     names: dict[str, str] = {}
     for e in led.entries:
@@ -260,6 +264,8 @@ async def transactions_csv(
     start: date | None = None,
     end: date | None = None,
 ) -> Response:
+    # A copy of your data means all of it, unless you asked for less.
+    start = start or date(2000, 1, 1)
     rows, led = await _filtered(db, user, q, category, account, kind, start, end)
     names = {a.id: a.name for a in led.accounts}
     buf = io.StringIO()
@@ -363,8 +369,12 @@ async def edit_transactions(body: BulkEdit, user: UserId, db: DB) -> dict[str, A
         if "splits" in sent:
             row.splits = [s.model_dump(mode="json") for s in splits] if splits else None
 
-    remembered = []
+    remembered: list[dict[str, Any]] = []
     if body.remember and body.edit.category_id:
+        rules_now = {
+            x.pattern: x.category_id
+            for x in await db.scalars(select(Rule).where(Rule.user_id == user))
+        }
         for merchant in {by_id[i][0].merchant for i, _ in found} - {""}:
             await db.execute(
                 insert(Rule)
@@ -377,7 +387,7 @@ async def edit_transactions(body: BulkEdit, user: UserId, db: DB) -> dict[str, A
                     set_={"category_id": body.edit.category_id},
                 )
             )  # fmt: skip
-            remembered.append(merchant)
+            remembered.append({"pattern": merchant, "category_id": rules_now.get(merchant)})
     await db.commit()
     return {"changed": len(found), "undo": undo, "remembered": remembered}
 
@@ -386,9 +396,15 @@ class UndoRow(Edit):
     id: str
 
 
+class RuleBefore(BaseModel):
+    pattern: str = Field(max_length=200)
+    category_id: uuid.UUID | None
+
+
 class Undo(BaseModel):
     rows: list[UndoRow] = Field(min_length=1, max_length=500)
-    forget: list[str] = Field(default_factory=list, max_length=500)
+    #: What each merchant rule was before the edit; ``null`` means there was none.
+    rules: list[RuleBefore] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/transactions/undo", status_code=204)
@@ -412,8 +428,12 @@ async def undo_edit(body: Undo, user: UserId, db: DB) -> None:
             continue
         row.category_id, row.note, row.excluded = r.category_id, r.note, bool(r.excluded)
         row.splits = [s.model_dump(mode="json") for s in parts] or None
-    if body.forget:
-        await db.execute(delete(Rule).where(Rule.user_id == user, Rule.pattern.in_(body.forget)))
+    for x in body.rules:
+        mine = (Rule.user_id == user) & (Rule.pattern == x.pattern)
+        if x.category_id is None:
+            await db.execute(delete(Rule).where(mine))
+        elif x.category_id in cats:
+            await db.execute(update(Rule).where(mine).values(category_id=x.category_id))
     await db.commit()
 
 
@@ -487,7 +507,9 @@ async def budgets(user: UserId, db: DB, month: date | None = None) -> dict[str, 
         if c is None:
             continue
         covered.add(str(c.id))
-        s = budget_state(b.amount_cents, b.rollover, b.start_month, m, str(c.id), spend)
+        s = budget_state(
+            b.amount_cents, b.rollover, b.start_month, m, str(c.id), spend, b.carry_cents
+        )
         out.append(
             {
                 "id": b.id, "category_id": c.id, "name": c.name, "color": c.color,
@@ -525,12 +547,28 @@ async def save_budgets(body: list[BudgetIn], user: UserId, db: DB) -> dict[str, 
     if ids - have:
         p = await profile_for(db, user)
         limits.check(p.entitlement, "budgets", len(have | ids) - 1)
+    month = month_start(today())
+    old = {b.category_id: b for b in await db.scalars(select(Budget).where(Budget.user_id == user))}
+    rolling = [b.start_month for b in old.values() if b.rollover]
+    led = await ledger.load(db, user, month_start(min([*rolling, month])), today())
+    spend = monthly_spend(led.entries)
     for b in body:
-        values = {"amount_cents": b.amount_cents, "rollover": b.rollover}
+        values: dict[str, Any] = {"amount_cents": b.amount_cents, "rollover": b.rollover}
+        was = old.get(b.category_id)
+        if was and (was.amount_cents, was.rollover) != (b.amount_cents, b.rollover):
+            # Close the books on the old terms, so new ones only apply from now.
+            state = budget_state(
+                was.amount_cents, was.rollover, was.start_month, month,
+                str(was.category_id), spend, was.carry_cents,
+            )  # fmt: skip
+            values |= {
+                "start_month": month,
+                "carry_cents": state.carried_cents if b.rollover else 0,
+            }
         await db.execute(
             insert(Budget)
-            .values(id=uuid.uuid4(), user_id=user, category_id=b.category_id,
-                    start_month=month_start(today()), **values)
+            .values({"id": uuid.uuid4(), "user_id": user, "category_id": b.category_id,
+                     "start_month": month, "carry_cents": 0} | values)
             .on_conflict_do_update(
                 index_elements=[Budget.user_id, Budget.category_id], set_=values)
         )  # fmt: skip
@@ -550,6 +588,8 @@ async def suggest_budgets(user: UserId, db: DB) -> dict[str, Any]:
     m0 = month_start(today())
     start = add_months(m0, -3)
     led = await ledger.load(db, user, start, m0 - timedelta(days=1))
+    # Rent is what it is. Trimming it would only plan to fail.
+    fixed = {s.slug for s in (await money.build(db, user)).series}
     active = {month_start(e.date) for e in led.entries}
     n = len(active)
     if not n:
@@ -567,14 +607,22 @@ async def suggest_budgets(user: UserId, db: DB) -> dict[str, Any]:
             and (led.categories[c].bucket or "wants") == bucket
             and led.categories[c].slug != UNCATEGORIZED
         ]
-        total = sum(v for _, v in rows)
+        bills = sum(v for c, v in rows if c.slug in fixed)
+        total = sum(v for _, v in rows) - bills
+        room = max(0, income * share - bills)
         # Only ever trims to fit. Someone spending less is not told to spend more.
-        scale = min(1.0, income * share / total) if income and total else 1.0
+        scale = max(0.5, min(1.0, room / total)) if income and total else 1.0
         for c, v in sorted(rows, key=lambda r: -r[1]):
             items.append(
                 {
                     "category_id": c.id, "name": c.name, "bucket": bucket,
-                    "average_cents": v, "amount_cents": max(500, round(v * scale / 500) * 500),
+                    "average_cents": v,
+                    "amount_cents": max(
+                        500,
+                        math.ceil(v / 500) * 500
+                        if c.slug in fixed
+                        else round(v * scale / 500) * 500,
+                    ),
                 }
             )  # fmt: skip
     return {"income_cents": income, "items": items}

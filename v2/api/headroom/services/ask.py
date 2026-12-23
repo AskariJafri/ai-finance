@@ -13,15 +13,14 @@ from datetime import date
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from headroom import limits
-from headroom.db import now
 from headroom.domain.calendar import add_months, month_start
 from headroom.domain.entries import spend_by_slug
-from headroom.errors import LimitReached
+from headroom.errors import LimitReached, TooMany
 from headroom.models import ChatMessage
+from headroom.security import rate_limit
 from headroom.services import llm
 from headroom.services.money import Money, month_totals
 
@@ -101,19 +100,40 @@ def build_facts(m: Money) -> list[dict[str, str]]:
     ]
 
 
+_CASH = re.compile(r"-?\s?(?:CA)?\$\s?\d[\d,]*(?:\.\d+)?")
 _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# Ways to state an amount that the comparison below could not check.
+_LOOSE = re.compile(
+    r"\d\s?(?:k|m|mm|b|bn|grand|dollars?|bucks|cents)\b"
+    r"|\b(?:hundred|thousand|million|billion|dozen)s?\b",
+    re.I,
+)
 
 
-def _numbers(text: str) -> set[str]:
-    return {n.replace(",", "").removesuffix(".00").lstrip("0") or "0" for n in _NUM.findall(text)}
+def _plain(n: str) -> str:
+    return re.sub(r"[^\d.-]", "", n).removesuffix(".00")
 
 
-def grounded(answer: str, facts: list[dict[str, str]], question: str) -> bool:
-    """Every number must appear in a fact, or in the question itself."""
-    allowed = _numbers(question)
+def _figures(text: str) -> tuple[set[str], set[str]]:
+    """Signed amounts of money, and every other number, kept apart."""
+    text = text.replace("\u2212", "-")
+    cash = {_plain(m) for m in _CASH.findall(text)}
+    return cash, {_plain(m).lstrip("0") or "0" for m in _NUM.findall(_CASH.sub(" ", text))}
+
+
+def grounded(reply: Reply, facts: list[dict[str, str]], question: str) -> bool:
+    """Every figure must be a fact's, or repeat one from the question."""
+    cash, numbers = _figures(reply.answer)
+    if not cash and not numbers and not _LOOSE.search(reply.answer):
+        return True
+    if _LOOSE.search(reply.answer) or not {f["id"] for f in facts} & set(reply.facts):
+        return False
+    known_cash, known = _figures(question)
     for f in facts:
-        allowed |= _numbers(f["value"]) | _numbers(f["label"])
-    return _numbers(answer) <= allowed
+        a, b = _figures(f"{f['label']} | {f['value']}")
+        known_cash |= a
+        known |= b
+    return cash <= known_cash and numbers <= known
 
 
 def pick(question: str, facts: list[dict[str, str]], n: int = 4) -> list[dict[str, str]]:
@@ -130,16 +150,11 @@ def pick(question: str, facts: list[dict[str, str]], n: int = 4) -> list[dict[st
 async def answer(session: AsyncSession, m: Money, question: str) -> dict[str, Any]:
     user_id: uuid.UUID = m.profile.user_id
     plan = limits.plan_for(m.profile.entitlement)
-    start = now().replace(hour=0, minute=0, second=0, microsecond=0)
-    asked = await session.scalar(
-        select(func.count()).where(
-            ChatMessage.user_id == user_id,
-            ChatMessage.role == "user",
-            ChatMessage.created_at >= start,
-        )
-    )
-    if (asked or 0) >= plan.asks_per_day:
-        raise LimitReached(f"You have used today's {plan.asks_per_day} questions.")
+    try:
+        # Counted apart from the chat, so clearing the chat does not reset it.
+        await rate_limit(session, "ask", str(user_id), plan.asks_per_day, 24 * 60)
+    except TooMany as exc:
+        raise LimitReached(f"You have used today's {plan.asks_per_day} questions.") from exc
 
     facts = build_facts(m)
     session.add(ChatMessage(user_id=user_id, role="user", content=question))
@@ -149,7 +164,7 @@ async def answer(session: AsyncSession, m: Money, question: str) -> dict[str, An
     reply, reason = await llm.ask(
         session, user_id, "ask", SYSTEM, f"FACTS\n{listing}\n\nQUESTION\n{question}", Reply
     )
-    if reply and grounded(reply.answer, facts, question):
+    if reply and grounded(reply, facts, question):
         used = [f for f in facts if f["id"] in reply.facts]
         text, source = reply.answer.strip(), "ai"
     else:

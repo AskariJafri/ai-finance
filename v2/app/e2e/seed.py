@@ -1,7 +1,8 @@
 """Give a signed-up test user four months of ordinary, invented transactions.
-Usage: seed.py EMAIL [ADMIN_URL]. Only ever run against a throwaway database."""
+Usage: seed.py EMAIL. Only ever run against a throwaway database."""
 
 import asyncio
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "api"))
 from headroom.domain.calendar import add_months, today  # noqa: E402
 from tests.conftest import Bank  # noqa: E402
 
-URL = sys.argv[2] if len(sys.argv) > 2 else "postgresql://postgres:postgres@127.0.0.1:5440/v2e2e"
+URL = os.environ.get("E2E_ADMIN_URL", "postgresql://postgres:postgres@127.0.0.1:5440/v2e2e")
 if "127.0.0.1" not in URL and "localhost" not in URL:
     sys.exit("Refusing to seed anything but a local database.")
 

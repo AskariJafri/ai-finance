@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,7 @@ from headroom.models import (
     BalanceSnapshot,
     Connection,
     LinkAttempt,
+    Overlay,
     Transaction,
     V1Credential,
 )
@@ -255,6 +256,16 @@ async def sync_connection(session: AsyncSession, conn: Connection) -> dict[str, 
             .values(id=uuid.uuid4(), user_id=user_id, external_id=x["transaction_id"], **values)
             .on_conflict_do_update(index_elements=[Transaction.external_id], set_=values)
         )
+        if was := x.get("pending_transaction_id"):
+            # The posted row gets a new id. Carry the user's edit across.
+            new = f"v2:{x['transaction_id']}"
+            taken = select(Overlay.id).where(Overlay.user_id == user_id, Overlay.txn_key == new)
+            if await session.scalar(taken) is None:
+                await session.execute(
+                    update(Overlay)
+                    .where(Overlay.user_id == user_id, Overlay.txn_key == f"v2:{was}")
+                    .values(txn_key=new)
+                )
     if removed:
         await session.execute(
             delete(Transaction).where(
@@ -279,7 +290,11 @@ async def remove_connection(session: AsyncSession, user_id: uuid.UUID, id_: uuid
     if conn is None:
         raise NotFound("That connection was not found.")
     if conn.token_encrypted:
-        await plaid("/item/remove", {"access_token": decrypt(conn.token_encrypted)})
+        try:
+            await plaid("/item/remove", {"access_token": decrypt(conn.token_encrypted)})
+        except PlaidError as exc:
+            if exc.code != "item_not_found":  # already gone is what we wanted
+                raise
     await session.delete(conn)
     await session.commit()
 

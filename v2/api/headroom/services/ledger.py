@@ -168,6 +168,9 @@ def _fingerprint(on: date, cents: int, name: str, n: int) -> str:
 
 
 async def load(session: AsyncSession, user_id: uuid.UUID, start: date, end: date) -> Ledger:
+    # Read further back than asked, so a refund finds last month's purchase and
+    # every screen agrees on it. Trimmed again before returning.
+    asked, start = start, start - REFUND_WINDOW
     cats = await load_categories(session, user_id)
     rates = await load_rates(session, start)
     accounts, missing = await load_accounts(session, user_id, rates, end)
@@ -256,7 +259,8 @@ async def load(session: AsyncSession, user_id: uuid.UUID, start: date, end: date
 
         cad = rates.to_cad(r["cents"], r["currency"], r["date"])
         if cad is None:
-            missing.add(r["currency"])
+            if r["date"] >= asked:
+                missing.add(r["currency"])
             cad = 0
         base = Entry(
             key=r["key"], part=0, account_id=r["account_id"],
@@ -269,12 +273,17 @@ async def load(session: AsyncSession, user_id: uuid.UUID, start: date, end: date
         if has_v2:
             legs.append(
                 Leg(uuid.UUID(r["key"][3:]), r["account_id"], r["cents"], r["date"],
-                    r["currency"], has_group=transfer, pinned_non_transfer=chosen and not transfer)
+                    r["currency"], pinned_non_transfer=chosen and not transfer)
             )  # fmt: skip
-        if o and o.splits:
+        parts = (o.splits if o else None) or []
+        if parts and sum(p["amount_cents"] for p in parts) != r["cents"]:
+            # The bank changed the amount after the split. Guessing the new
+            # parts would be wrong, so it goes back to Review.
+            parts, base = [], base if transfer else replace(base, category=None)
+        if parts:
             left = cad
-            for i, part in enumerate(o.splits):
-                last = i == len(o.splits) - 1
+            for i, part in enumerate(parts):
+                last = i == len(parts) - 1
                 share = left if last else round(cad * part["amount_cents"] / r["cents"])
                 left -= share
                 c = cats.get(uuid.UUID(part["category_id"]))
@@ -290,7 +299,8 @@ async def load(session: AsyncSession, user_id: uuid.UUID, start: date, end: date
         # is in V1 and the other in a bank linked or imported here.
         paired = {str(i) for pair in find_pairs(legs) for i in pair}
         entries = [replace(e, is_transfer=True) if e.key[3:] in paired else e for e in entries]
-    return Ledger(_mark_refunds(entries), accounts, cats, missing)
+    shown = [e for e in _mark_refunds(entries) if e.date >= asked]
+    return Ledger(shown, accounts, cats, missing)
 
 
 def _mark_refunds(entries: list[Entry]) -> list[Entry]:
@@ -310,7 +320,13 @@ def _mark_refunds(entries: list[Entry]) -> list[Entry]:
                 None,
             )
             if match:
-                e = replace(e, refund=True, category=match.category)
+                # Money back on something left out of the totals is left out too.
+                e = replace(
+                    e,
+                    refund=True,
+                    category=match.category,
+                    excluded=e.excluded or match.excluded,
+                )
         out.append(e)
     return out
 

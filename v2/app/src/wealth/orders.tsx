@@ -2,12 +2,13 @@ import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { Platform, View } from "react-native";
-import { api } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, ApiError, message } from "@/lib/api";
 import { useApi, useSend } from "@/lib/data";
-import { ago, dollars } from "@/lib/format";
+import { ago, dollars, money, plainReason } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
-import type { Broker, Order } from "@/lib/types";
-import { Banner, Button, Card, Columns, Empty, Field, Head, Load, Row, Sheet, Tag, Txt } from "@/ui";
+import type { Broker, Order, Room } from "@/lib/types";
+import { Banner, Button, Card, Columns, Empty, Field, Head, Load, Row, Sheet, Tag, Txt, useToast } from "@/ui";
 
 const STATUS: Record<string, [string, "soft" | "good" | "warn" | "bad" | "primary"]> = {
   proposed: ["Draft", "primary"], approved: ["Approved", "warn"], expired: ["Expired", "soft"], submitted: ["Sent to broker", "warn"], filled: ["Done", "good"], rejected: ["Declined", "soft"], failed: ["Failed", "bad"],
@@ -35,7 +36,7 @@ export function Orders() {
             <View key={o.id} style={{ gap: 6, borderTopWidth: 1, borderColor: c.line, paddingVertical: 12 }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}><Txt w="bold" num>{what(o)}</Txt><Tag label={label} tone={tone} /></View>
               <Txt size="sm" color="soft" num>About {dollars(o.est_value)} CAD, {ago(o.created_at)}</Txt>
-              {o.reason ? <Txt size="sm">{o.reason}</Txt> : null}
+              {o.reason ? <Txt size="sm">{plainReason(o.reason)}</Txt> : null}
               {o.status_detail ? <Txt size="sm" color={o.status === "failed" ? "bad" : "soft"}>{o.status_detail}</Txt> : null}
               {isDraft(o) ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -50,7 +51,7 @@ export function Orders() {
       </Card>}
       right={<BrokerCard q={brokers} />}
     />
-    {approve ? <ApproveSheet o={approve} onClose={() => setApprove(null)} /> : null}
+    {approve ? <ApproveSheet o={approve} broker={(brokers.data ?? []).find((b) => b.trading_enabled && b.status === "active")} onClose={() => setApprove(null)} /> : null}
     {done ? <PlacedSheet o={done} onClose={() => setDone(null)} /> : null}
     </>
   );
@@ -79,19 +80,39 @@ function BrokerCard({ q }: { q: ReturnType<typeof useApi<Broker[]>> }) {
             <Button small kind={all.length ? "soft" : "primary"} label={all.length ? "Connect another" : "Connect a brokerage"} busy={link.isPending} onPress={() => link.mutate()} />
             {opened ? <Button small kind="soft" label="I’ve finished connecting" busy={finish.isPending} onPress={() => finish.mutate()} /> : null}
           </View>
-          <Txt size="sm" color="soft">Connecting replaces typed-in holdings with your broker’s own numbers, here and in AI Finance.</Txt>
+          <Txt size="sm" color="soft">Matching holdings are updated from your broker, here and in AI Finance. Others you typed in stay until you remove them in Overview, so check for doubles.</Txt>
         </>
       )}</Load>
     </Card>
   );
 }
-function ApproveSheet({ o, onClose }: { o: Order; onClose: () => void }) {
-  const send = useSend(() => api("POST", `/orders/${o.id}/approve`, { confirm: true }), { done: "Order sent to your broker.", onDone: onClose });
+function ApproveSheet({ o, broker, onClose }: { o: Order; broker?: Broker; onClose: () => void }) {
+  const toast = useToast();
+  const client = useQueryClient();
+  const room = useApi<Room[]>("/room");
+  const [problem, setProblem] = useState<{ text: string; unsure: boolean } | null>(null);
+  const send = useSend<boolean, Order>((checked) => api("POST", `/orders/${o.id}/approve`, { confirm: true, checked_broker: checked }), {
+    quiet: true,
+    onDone: (r) => {
+      // The request can succeed while the broker says no.
+      if (r.status === "failed" || r.status === "rejected") return setProblem({ text: r.status_detail ?? "Your broker didn’t accept this order.", unsure: false });
+      toast.show(r.status === "filled" ? "Order filled." : "Order sent to your broker.");
+      onClose();
+    },
+    onError: (e) => { setProblem({ text: message(e), unsure: e instanceof ApiError && e.code === "order_unknown" }); void client.invalidateQueries(); },
+  });
+  const buying = o.side === "buy";
+  const plan = (["TFSA", "RRSP", "FHSA"] as const).find((p) => broker?.account_name?.toUpperCase().includes(p));
+  const left = room.data?.find((x) => x.plan === plan)?.left_cents;
+  const short = buying && broker ? o.est_value - broker.cash : 0;
   return (
-    <Sheet open onClose={onClose} title={`${what(o)}?`} footer={<><Button kind={o.side === "sell" ? "danger" : "primary"} label={what(o)} busy={send.isPending} onPress={() => send.mutate()} /><Button kind="plain" label="Go back" onPress={onClose} /></>}>
-      <Txt size="xl" w="heavy" num>About {dollars(o.est_value)}</Txt>
-      <Banner title="This places a real order">It goes to your broker as soon as you press the button and may not be reversible. The final price can differ from this estimate.</Banner>
-      {o.reason ? <Txt>{o.reason}</Txt> : null}
+    <Sheet open onClose={onClose} title={`${what(o)}?`} footer={problem && !problem.unsure ? <Button label="Close" onPress={onClose} /> : <><Button kind={buying ? "primary" : "danger"} label={problem ? "I checked, it isn’t there. Send it" : what(o)} busy={send.isPending} onPress={() => send.mutate(Boolean(problem))} /><Button kind="plain" label="Go back" onPress={onClose} /></>}>
+      {problem ? <View role="alert"><Banner tone={problem.unsure ? "warn" : "bad"} title={problem.unsure ? "Check your broker first" : "This order wasn’t placed"}>{problem.text}</Banner></View> : null}
+      <View><Txt size="xl" w="heavy" num>About {dollars(o.est_value)} CAD</Txt>{broker ? <Txt color="soft" num>In {[broker.institution_name, broker.account_name, broker.number_masked].filter(Boolean).join(" ")}, which has {dollars(broker.cash)} {broker.currency} in cash</Txt> : null}</View>
+      {short > 0 ? <Banner title={`About ${dollars(short, { round: true })} short`}>Move money into this account first, or your broker may turn the order down.</Banner> : null}
+      {buying && left != null && left <= 0 ? <Banner tone="bad" title={`Your ${plan} looks full`}>{left < 0 ? `By your own figures it’s ${money(-left)} over the limit. The CRA charges a penalty on money above it. Buying with cash already inside the account doesn’t use more room, but adding new money does.` : "By your own figures there’s no contribution room left. Buying with cash already inside is fine, but adding new money would go over the limit."}</Banner> : null}
+      {!problem ? <Banner title="This places a real order">It goes to your broker as soon as you press the button and may not be reversible. The final price can differ from this estimate.</Banner> : null}
+      {o.reason ? <Txt>{plainReason(o.reason)}</Txt> : null}
     </Sheet>
   );
 }

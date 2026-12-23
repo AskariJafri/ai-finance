@@ -97,6 +97,7 @@ function Editor({ t, parts, onClose }: { t: Txn; parts: Txn[]; onClose: () => vo
   const [error, setError] = useState<string | null>(null);
   const edit = useEdit(onClose);
   const left = rows ? total - rows.reduce((s, r) => s + (parseCents(r.amount) ?? 0), 0) : 0;
+  const ready = rows?.every((r) => r.cat && parseCents(r.amount)) ?? false;
   const onPick = (x: Category) => {
     if (pick === "main") setCat(x);
     else if (typeof pick === "number") setRows((r) => r!.map((y, i) => (i === pick ? { ...y, cat: x } : y)));
@@ -116,7 +117,7 @@ function Editor({ t, parts, onClose }: { t: Txn; parts: Txn[]; onClose: () => vo
   };
   return (
     <>
-      <Sheet open={pick === null} onClose={onClose} title={t.display} footer={<><Button label="Save" busy={edit.isPending} onPress={save} /><Button kind="plain" label="Cancel" onPress={onClose} /></>}>
+      <Sheet open onClose={() => (pick === null ? onClose() : setPick(null))} title={t.display} footer={<><Button label="Save" busy={edit.isPending} onPress={save} /><Button kind="plain" label="Cancel" onPress={onClose} /></>}>
         <View style={{ gap: 4 }}>
           <Txt size="xl" w="heavy" num>{money(total)} {t.currency === "CAD" ? "" : t.currency}</Txt>
           <Txt color="soft">{[day(t.date, { weekday: true, year: true }), t.account, t.name !== t.display ? t.name : null].filter(Boolean).join(", ")}</Txt>
@@ -130,7 +131,7 @@ function Editor({ t, parts, onClose }: { t: Txn; parts: Txn[]; onClose: () => vo
                 <Button small kind="soft" label={r.cat?.name ?? "Choose category"} hint={`Category for part ${i + 1}: ${r.cat?.name ?? "not chosen"}`} onPress={() => setPick(i)} />
               </View>
             ))}
-            <Txt w="semi" color={left === 0 ? "good" : "warn"} num aria-live="polite">{left === 0 ? "The parts add up." : left > 0 ? `${money(left)} left to assign` : `${money(-left)} too much`}</Txt>
+            <Txt w="semi" color={left !== 0 ? "warn" : ready ? "good" : "soft"} num aria-live="polite">{left === 0 ? (ready ? "The parts add up." : "Give every part an amount and a category.") : left > 0 ? `${money(left)} left to assign` : `${money(-left)} too much`}</Txt>
             {error ? <Txt role="alert" color="bad" w="semi">{error}</Txt> : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               <Button small kind="soft" label="Add a part" onPress={() => setRows([...rows, { cat: null, amount: left > 0 ? toInput(left) : "" }])} />
@@ -139,7 +140,7 @@ function Editor({ t, parts, onClose }: { t: Txn; parts: Txn[]; onClose: () => vo
           </View>
         ) : (
           <>
-            <Row last title="Category" value={cat?.name ?? "Choose"} onPress={() => setPick("main")} label={`Category: ${cat?.name ?? "none"}. Change`} />
+            <Row last title="Category" value={cat?.name ?? "Choose"} valueColor="primary" onPress={() => setPick("main")} label={`Category: ${cat?.name ?? "none"}. Change`} />
             {t.merchant && cat ? <Check label={`Always use ${cat.name} for ${t.display}`} value={remember} onChange={setRemember} /> : null}
             <Button small kind="soft" label="Split between categories" onPress={() => setRows([{ cat, amount: toInput(total) }, { cat: null, amount: "" }])} />
           </>
@@ -148,7 +149,7 @@ function Editor({ t, parts, onClose }: { t: Txn; parts: Txn[]; onClose: () => vo
         <Check label="Leave out of totals" sub="For money that isn’t really yours, such as a purchase you were paid back for." value={excluded} onChange={setExcluded} />
         <Txt size="sm" color="soft">Changes are kept in Headroom and don’t alter the original AI Finance app.</Txt>
       </Sheet>
-      <CategorySheet open={pick !== null} onClose={() => setPick(null)} onPick={onPick} value={pick === "main" ? cat?.id : undefined} />
+      {pick !== null ? <CategorySheet open onClose={() => setPick(null)} onPick={onPick} value={pick === "main" ? cat?.id : undefined} /> : null}
     </>
   );
 }

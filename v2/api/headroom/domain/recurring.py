@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import statistics
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from itertools import pairwise
@@ -39,7 +39,8 @@ RHYTHMS = (
     Rhythm("biweekly", 12, 16, 4, 5, 0.05, period=14),
     Rhythm("monthly", 26, 35, 3, 10, 0.35, months=1),
     Rhythm("quarterly", 84, 98, 3, 20, 0.35, months=3),
-    Rhythm("yearly", 350, 380, 2, 30, 0.35, months=12),
+    # Only two charges to go on, so the price has to be close.
+    Rhythm("yearly", 350, 380, 2, 30, 0.1, months=12),
 )
 BY_NAME = {r.name: r for r in RHYTHMS}
 
@@ -78,7 +79,11 @@ def _rhythm(dates: list[date]) -> Rhythm | None:
     mid = statistics.median(gaps)
     for r in RHYTHMS:
         if r.lo <= mid <= r.hi and len(dates) >= r.min_seen:
-            return r if sum(r.lo <= g <= r.hi for g in gaps) >= 0.75 * len(gaps) else None
+            fits = sum(r.lo <= g <= r.hi for g in gaps)
+            # One rent paid a week early must not make rent disappear.
+            slip = 8 if r.months else 0
+            near = all(r.lo - slip <= g <= r.hi + slip for g in gaps)
+            return r if fits >= 0.75 * len(gaps) or (near and fits >= len(gaps) - 1) else None
     return None
 
 
@@ -101,6 +106,40 @@ def upcoming(series: Series, start: date, end: date) -> list[date]:
             out.append(d)
         d = step(d, series.every, anchor)
     return out
+
+
+def settle(series: Series, entries: list[Entry], today: date) -> Series:
+    """Move a hand-typed bill past any payment already in the ledger."""
+    r = BY_NAME[series.every]
+    window = min(5, (r.period or 30) // 3)
+    paid = [
+        e.date
+        for e in entries
+        if e.flow is Flow.SPEND and abs(e.cents - series.amount_cents) <= 0.05 * series.amount_cents
+    ]
+    d, anchor = series.next_date, series.next_date.day
+    while (today - d).days > r.grace or any(abs((p - d).days) <= window for p in paid):
+        d = step(d, series.every, anchor)
+    return replace(series, next_date=d)
+
+
+def covers(series: Iterable[Series]) -> Callable[[Entry], bool]:
+    """Is this entry one of these bills?
+
+    A ``merchant#price`` series is one subscription at a shop also used for
+    other things, so only charges near its price belong to it.
+    """
+    whole: set[str] = set()
+    priced: dict[str, list[int]] = defaultdict(list)
+    for s in series:
+        merchant, mark, _ = s.key.partition("#")
+        if mark:
+            priced[merchant] += [s.amount_cents, s.previous_cents or s.amount_cents]
+        else:
+            whole.add(merchant)
+    return lambda e: (
+        e.merchant in whole or any(abs(e.cents - c) <= 0.05 * c for c in priced.get(e.merchant, ()))
+    )
 
 
 def _build(key: str, items: list[Entry], today: date) -> Series | None:
@@ -178,12 +217,40 @@ def detect(entries: Iterable[Entry], today: date) -> list[Series]:
     return sorted(found, key=lambda s: (s.next_date, s.key))
 
 
+def _decided(key: str, keys: set[str]) -> bool:
+    """The price inside a key drifts by cents; the decision still stands."""
+    if key in keys:
+        return True
+    merchant, mark, cents = key.partition("#")
+    return bool(mark) and any(
+        k.startswith(f"{merchant}#")
+        and abs(int(k.rpartition("#")[2]) - int(cents)) <= 0.05 * int(cents)
+        for k in keys
+    )
+
+
 def apply_decisions(
     detected: list[Series], dismissed: set[str], confirmed: set[str], manual: list[Series]
 ) -> list[Series]:
     out = [
-        replace(s, status="confirmed") if s.key in confirmed else s
+        replace(s, status="confirmed") if _decided(s.key, confirmed) else s
         for s in detected
-        if s.key not in dismissed
+        if not _decided(s.key, dismissed)
     ]
-    return sorted([*out, *manual], key=lambda s: (s.next_date, s.key))
+    for m in manual:
+        # Typed in by hand and then also detected: one bill, not two.
+        twin = next(
+            (
+                i
+                for i, s in enumerate(out)
+                if s.every == m.every
+                and abs(s.amount_cents - m.amount_cents) <= 0.05 * m.amount_cents
+                and abs((s.next_date - m.next_date).days) <= 5
+            ),
+            None,
+        )
+        if twin is None:
+            out.append(m)
+        elif out[twin].status == "detected":
+            out[twin] = replace(out[twin], status="confirmed")
+    return sorted(out, key=lambda s: (s.next_date, s.key))

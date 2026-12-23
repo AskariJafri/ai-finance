@@ -49,8 +49,8 @@ class Profile(Row, Base):
 class AuthSession(Row, Base):
     __tablename__ = "sessions"
     user_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    previous_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Refresh tokens are numbered. An older number means a copy is in use.
+    generation: Mapped[int] = mapped_column(Integer, default=0)
     rotated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -190,7 +190,9 @@ class Budget(Row, Base):
     category_id: Mapped[uuid.UUID]
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     rollover: Mapped[bool] = mapped_column(default=False)
+    # Rollover counts from here, starting with what had built up by then.
     start_month: Mapped[Date]
+    carry_cents: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class Goal(Row, Base):
@@ -266,6 +268,16 @@ class ChatMessage(Row, Base):
     content: Mapped[str] = mapped_column(Text)
     source: Mapped[str | None] = mapped_column(String(10))  # ai | computed
     facts: Mapped[list | None] = mapped_column(JSON)
+
+
+class OrderApproval(Row, Base):
+    """What is known about sending one order. Unknown is a state of its own."""
+
+    __tablename__ = "order_approvals"
+    __table_args__ = (UniqueConstraint("user_id", "order_id"),)
+    user_id: Mapped[uuid.UUID]
+    order_id: Mapped[uuid.UUID]
+    status: Mapped[str] = mapped_column(String(10))  # sending | sent | refused | unknown
 
 
 class AuditLog(Row, Base):

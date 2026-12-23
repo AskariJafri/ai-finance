@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from headroom import v1_tables as v1
 from headroom.config import settings
 from headroom.db import get_session
 from headroom.errors import Unauthorized
@@ -28,10 +29,13 @@ async def current(
     user_id, session_id = read_access_token(creds.credentials)
     # Checked every time, so signing out a lost phone works at once.
     live = await db.scalar(
-        select(AuthSession.id).where(
+        select(AuthSession.id)
+        .join(v1.users, v1.users.c.id == AuthSession.user_id)
+        .where(
             AuthSession.id == session_id,
             AuthSession.user_id == user_id,
             AuthSession.revoked_at.is_(None),
+            v1.users.c.is_active.is_(True),
         )
     )
     if live is None:

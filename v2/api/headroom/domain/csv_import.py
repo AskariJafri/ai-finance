@@ -7,7 +7,7 @@ import io
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 MAX_ROWS = 5000
 MAX_CHARS = 2_000_000
@@ -38,17 +38,21 @@ class Result:
     ambiguous_dates: bool
 
 
+# Bounded on purpose: "1e999000" is a number to Decimal, and a frozen server to us.
+_AMOUNT = re.compile(r"\(?[-+]?(?:[0-9]{1,12}(?:\.[0-9]{0,8})?|\.[0-9]{1,8})\)?-?")
+
+
 def money(value: str) -> int | None:
-    s = value.strip().replace("$", "").replace(",", "").replace(" ", "")
-    if not s:
+    s = re.sub(r"[$\s]", "", value[:60]).replace("\u2212", "-")
+    if re.search(r",[0-9]{2}\)?-?$", s) and s.count(",") == 1:
+        s = s.replace(".", "").replace(",", ".")  # 1.234,56
+    s = s.replace(",", "")
+    if not _AMOUNT.fullmatch(s):
         return None
     negative = s.startswith("(") and s.endswith(")")
     if s.endswith("-"):
         s, negative = s[:-1], True
-    try:
-        cents = int((Decimal(s.strip("()")) * 100).to_integral_value())
-    except (InvalidOperation, ValueError):
-        return None
+    cents = int((Decimal(s.strip("()")) * 100).to_integral_value())
     return -cents if negative else cents
 
 
@@ -94,13 +98,36 @@ def _by_shape(rows: list[list[str]]) -> dict[str, int]:
     if not words or not numeric:
         return {}
     out = {"date": dates[0], "name": words[0]}
-    if len(numeric) >= 2 and all(
-        bool(r[numeric[0]].strip()) != bool(r[numeric[1]].strip()) for r in rows
-    ):
-        out |= {"debit": numeric[0], "credit": numeric[1]}
-    else:
-        out["amount"] = numeric[0]
-    return out
+
+    # A cheque or reference number is not an amount.
+    def cents(i: int) -> bool:
+        return any(re.search(r"[.,][0-9]{2}\)?-?\s*$", r[i]) for r in rows)
+
+    def signed(i: int) -> bool:
+        return any((money(r[i]) or 0) < 0 for r in rows)
+
+    real = [i for i in numeric if cents(i)]
+    if len(real) >= 2 or any(signed(i) for i in real):
+        numeric = real
+    elif real:
+        numeric = [i for i in numeric if i in real or i > words[0]]
+
+    first = numeric[0]
+    if not signed(first):
+        blank = {i for i in rest if all(not r[i].strip() for r in rows)}
+        pair = next((i for i in numeric[1:] if i == first + 1), None)
+        if (
+            pair
+            and not signed(pair)
+            and all(not (money(r[first]) and money(r[pair])) for r in rows)
+        ):
+            return out | {"debit": first, "credit": pair}
+        # Only purchases, or only deposits: the other column is there but empty.
+        if first + 1 in blank:
+            return out | {"debit": first}
+        if first - 1 in blank:
+            return out | {"credit": first}
+    return out | {"amount": first}
 
 
 def parse(text: str, *, spending_is_negative: bool = True, day_first: bool = False) -> Result:
@@ -111,7 +138,10 @@ def parse(text: str, *, spending_is_negative: bool = True, day_first: bool = Fal
         dialect: type[csv.Dialect] = csv.Sniffer().sniff(text[:4000], delimiters=",;\t")
     except csv.Error:
         dialect = csv.excel
-    table = [r for r in csv.reader(io.StringIO(text), dialect) if any(c.strip() for c in r)]
+    try:
+        table = [r for r in csv.reader(io.StringIO(text), dialect) if any(c.strip() for c in r)]
+    except csv.Error as exc:
+        raise ValueError("That file could not be read as a CSV.") from exc
     if not table:
         raise ValueError("That file has no rows.")
     if len(table) > MAX_ROWS:
@@ -141,6 +171,12 @@ def parse(text: str, *, spending_is_negative: bool = True, day_first: bool = Fal
         raise ValueError("Could not read the dates in that file.")
     if ambiguous and day_first:
         fmt = "%d/%m/%Y"
+
+    if header_at < 0 and "amount" in cols:
+        # No header and nothing negative: far more likely purchases than pay.
+        # The switch on the import screen still reverses it.
+        if all((money(r[cols["amount"]]) or 0) >= 0 for r in usable):
+            spending_is_negative = not spending_is_negative
 
     rows: list[Parsed] = []
     for r in usable:

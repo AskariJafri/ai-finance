@@ -4,6 +4,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api } from "@/lib/api";
 import { useApi, useSend } from "@/lib/data";
+import { useEdit } from "@/lib/edits";
 import { axisCents, day, money, plural } from "@/lib/format";
 import type { MonthRow, Today } from "@/lib/types";
 import { Banner, Button, Card, Columns, Empty, Head, IconButton, Lines, Load, Page, Row, Segmented, Txt, useToast, useWide } from "@/ui";
@@ -45,7 +46,8 @@ export default function TodayScreen() {
             {d.safe_to_invest_cents > 0 ? (
               <Card>
                 <Head title="Spare cash" />
-                <Txt><Txt w="bold" num>{money(d.safe_to_invest_cents, { round: true })}</Txt> stays unused even at the low end of your forecast.</Txt>
+                <Txt><Txt w="bold" num>{money(d.safe_to_invest_cents, { round: true })}</Txt> of your safe-to-spend amount looks unneeded for the next two months.</Txt>
+                <Txt size="sm" color="soft" num>It’s part of that figure, not extra. Investing it all would leave {money(Math.max(0, d.headroom.cents - d.safe_to_invest_cents), { round: true })} to spend{d.headroom.until_is_payday ? " before payday" : ""}.</Txt>
                 <Button small kind="soft" label="See investing options" onPress={() => router.push({ pathname: "/wealth", params: { tab: "invest", amount: String(Math.floor(d.safe_to_invest_cents / 100)) } })} />
               </Card>
             ) : null}
@@ -62,6 +64,7 @@ function Hero({ d }: { d: Today }) {
   const router = useRouter();
   const wide = useWide();
   const sync = useSync();
+  const edit = useEdit();
   const h = d.headroom;
   if (h.status === "no_accounts") {
     return <Card><Empty title="Add an account to get started" text="Connect a bank or import a CSV file. Headroom needs about six weeks of transactions to find your paydays and bills." action={<Button label="Add an account" onPress={() => router.push("/import")} />} /></Card>;
@@ -75,18 +78,24 @@ function Hero({ d }: { d: Today }) {
       </Card>
     );
   }
-  const until = h.until_is_payday ? `until payday on ${day(h.until, { weekday: true })}` : `until ${day(h.until, { weekday: true })}`;
+  const pay = d.likely_pay;
+  const until = h.until_is_payday && h.until <= d.date ? "until today’s pay arrives" : h.until_is_payday ? `until payday on ${day(h.until, { weekday: true })}` : `until ${day(h.until, { weekday: true })}`;
   return (
     <Card label="Headroom" style={{ padding: wide ? 28 : 20 }}>
       <View>
         <Txt w="bold" color="soft">{h.cents < 0 ? "You may be short" : "Safe to spend"}</Txt>
         <Txt size={wide ? "hero" : "xxl"} w="heavy" num color={h.cents < 0 ? "bad" : "ink"} style={wide ? undefined : { fontSize: 46, lineHeight: 54 }}>{money(Math.abs(h.cents))}</Txt>
-        <Txt color="soft">{h.cents < 0 ? `${until}, once bills and your buffer are covered` : `${until}. That’s about ${money(h.per_day_cents, { round: true })} a day.`}</Txt>
+        <Txt color="soft">{h.cents < 0 ? `${until}, once bills and your buffer are covered` : h.days > 1 ? `${until}. That’s about ${money(h.per_day_cents, { round: true })} a day.` : `${until}.`}</Txt>
       </View>
       <HeadroomBar parts={h.parts} cents={h.cents} />
       <HeadroomParts parts={h.parts} cents={h.cents} />
       {h.status === "short_history" ? <Banner title={`Based on ${plural(d.history_days, "day")} of history`}>Some bills may not have shown up yet. Add any you know about in Plan.</Banner> : null}
-      {!h.until_is_payday ? <Banner tone="primary" title="No regular payday found" action={<Button small kind="plain" label="Set my payday" onPress={() => router.push("/settings")} />}>This figure covers the next 30 days instead.</Banner> : null}
+      {pay ? (
+        <Banner tone="primary" title={`Is ${pay.name} your pay?`} action={<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <Button small label="Yes, it’s my pay" busy={edit.isPending} onPress={() => edit.mutate({ ids: [pay.id], edit: { category_id: pay.category_id }, remember: true, said: `${pay.name} is now counted as pay.` })} />
+          <Button small kind="plain" label="No, set my payday" onPress={() => router.push("/settings")} />
+        </View>}>{`About ${money(pay.cents, { round: true })} arrives regularly. Without a payday, this figure covers the next 30 days instead.`}</Banner>
+      ) : !h.until_is_payday ? <Banner tone="primary" title="No regular payday found" action={<Button small kind="plain" label="Set my payday" onPress={() => router.push("/settings")} />}>This figure covers the next 30 days instead.</Banner> : null}
       {d.unconverted.length ? <Banner title={`${d.unconverted.join(", ")} left out`}>There’s no recent exchange rate for these accounts, so they aren’t in this total.</Banner> : null}
     </Card>
   );

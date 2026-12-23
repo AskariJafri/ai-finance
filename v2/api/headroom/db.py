@@ -50,7 +50,9 @@ def _engine() -> Any:
         if settings.database_null_pool
         else {"pool_pre_ping": True, "pool_recycle": 300}
     )
-    return create_async_engine(settings.database_url, connect_args=args, **pool)
+    return create_async_engine(
+        settings.database_url, connect_args=args, hide_parameters=True, **pool
+    )
 
 
 engine = _engine()

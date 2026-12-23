@@ -106,7 +106,11 @@ class V1Client:
             resp = await raw(
                 "POST", "/auth/refresh", json={"refresh_token": decrypt(cred.refresh_encrypted)}
             )
-            if resp.status_code != 200:
+            if resp.status_code not in (200, 401):
+                # A busy or misconfigured moment, not a refused credential.
+                await self.session.rollback()
+                raise V1Unavailable("The account service had a problem. Try again shortly.")
+            if resp.status_code == 401:
                 cred.broken_at = now()
                 await self.session.commit()
                 raise V1SignInNeeded("Sign in again to reconnect bank sync and investing.")
@@ -117,6 +121,10 @@ class V1Client:
         # Release the row before the real call, which can take minutes.
         await self.session.commit()
         return token
+
+    async def ready(self) -> None:
+        """Raise now if V1 cannot be reached or will not accept us."""
+        await self._token()
 
     async def call(
         self, method: str, path: str, *, json: Any = None, params: Any = None, slow: bool = False

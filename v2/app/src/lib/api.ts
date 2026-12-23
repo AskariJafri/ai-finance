@@ -49,16 +49,19 @@ async function fail(r: Response): Promise<never> {
   throw new ApiError(r.status, d?.code ?? "error", d?.message ?? "Something went wrong. Try again.", d?.fields ?? []);
 }
 
+const oneTab = <T,>(run: () => Promise<T>): Promise<T> =>
+  Platform.OS === "web" && typeof navigator !== "undefined" && navigator.locks ? (navigator.locks.request(KEY, run) as Promise<T>) : run();
 /** One refresh at a time. False only when the server says the session is over. */
 function refresh(): Promise<boolean> {
-  refreshing ??= (async () => {
+  refreshing ??= oneTab(async () => {
+    // Read inside the lock: another tab may just have replaced it.
     const token = await store.get();
     if (!token) return false;
     const r = await send("POST", "/auth/refresh", { refresh_token: token }, null);
     if (r.ok) { await saveSession((await r.json()) as Tokens); return true; }
     if (r.status === 401) return false;
     return fail(r);
-  })().finally(() => { refreshing = null; });
+  }).finally(() => { refreshing = null; });
   return refreshing;
 }
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -59,7 +59,7 @@ class Headroom:
     parts: list[tuple[str, int]] = field(default_factory=list)
 
 
-def everyday(entries: Iterable[Entry], bill_merchants: set[str], today: date) -> Everyday:
+def everyday(entries: Iterable[Entry], is_bill: Callable[[Entry], bool], today: date) -> Everyday:
     """Typical daily spend outside of bills, over up to 90 complete days.
 
     Daily totals are capped at their 95th percentile so that one sofa does not
@@ -72,12 +72,23 @@ def everyday(entries: Iterable[Entry], bill_merchants: set[str], today: date) ->
     history = (today - start).days
     totals: dict[date, int] = defaultdict(int)
     for e in rows:
-        if e.date >= start and e.spend_cents and e.merchant not in bill_merchants:
+        if e.date >= start and e.spend_cents and not is_bill(e):
             totals[e.date] += e.spend_cents
     daily = sorted(max(0, totals.get(start + timedelta(days=i), 0)) for i in range(history))
     cap = daily[max(0, math.ceil(0.95 * len(daily)) - 1)]
     capped = [min(v, cap) for v in daily]
     return Everyday(statistics.fmean(capped), statistics.pstdev(capped), history)
+
+
+def set_aside(monthly: int, remaining: int, today: date, horizon: int) -> list[Event]:
+    """A goal's contribution, accrued daily and never past what it still needs."""
+    out, before = [], 0
+    for i in range(1, horizon + 1):
+        total = min(remaining, round(monthly * i / 30.4375))
+        if total > before:
+            out.append(Event(today + timedelta(days=i), before - total, "Goals", "goal"))
+        before = total
+    return out
 
 
 def project(start_cents: int, events: list[Event], day: Everyday, today: date, horizon: int):

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { api } from "@/lib/api";
 import { useApi, useSend } from "@/lib/data";
-import { axisDollars, day, dollars, isDay, percent, plural } from "@/lib/format";
+import { axisDollars, day, dollars, isDay, percent, plural, plainReason } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { Backtest, Committee, Metrics, Portfolio, Projection, Risk, Scenario, SeriesPoint } from "@/lib/types";
 import { Banner, Button, Card, Field, Head, Load, Segmented, Tag, Txt } from "@/ui";
@@ -65,7 +65,8 @@ function Future() {
       <Button label="Run projection" busy={run.isPending} disabled={Number.isNaN(add) || add < 0} onPress={() => run.mutate({ horizon_years: Number(years), method: "bootstrap", monthly_contribution: add })} />
       {d ? (
         <>
-          <Txt>In the middle case you’d have <Txt w="bold" num>{dollars(end("p50"), { round: true })}</Txt>. In 9 out of 10 runs, between {dollars(end("p5"), { round: true })} and {dollars(end("p95"), { round: true })}. {percent(d.prob_loss, 0)} of runs ended with a loss.</Txt>
+          <Txt>In the middle case you’d have <Txt w="bold" num>{dollars(end("p50"), { round: true })}</Txt>. In 9 out of 10 runs, between {dollars(end("p5"), { round: true })} and {dollars(end("p95"), { round: true })}. {d.prob_loss < 0.01 ? "Fewer than 1 in 100 runs" : percent(d.prob_loss, 0) + " of runs"} ended with a loss.</Txt>
+          <Banner tone={d.assumptions.mu_ann > 0.1 || d.assumptions.window_days < 1250 ? "warn" : "primary"} title={`Assumes growth of about ${percent(d.assumptions.mu_ann, 0)} a year`}>{`That comes from ${(d.assumptions.window_days / 252).toFixed(1)} years of prices for what you hold now.${d.assumptions.mu_ann > 0.1 ? " It’s well above what markets have returned over the long run, so treat these figures as optimistic." : d.assumptions.window_days < 1250 ? " That’s a short record, and a bad stretch may be missing from it." : ""}`}</Banner>
           <LineChart axis={axisDollars} label="Projected portfolio value" dashed names={["Middle case"]} band="9 in 10 runs" format={(v) => dollars(v, { round: true })} formatX={(m) => (Number(m) === 0 ? "Now" : `Month ${m}`)} data={d.months.map((m, i) => ({ x: String(m), y: d.bands.p50[i] ?? 0, low: d.bands.p5[i], high: d.bands.p95[i] }))} />
           <Txt size="sm" color="soft">{d.framing} {d.disclaimer}</Txt>
         </>
@@ -161,8 +162,8 @@ function Opinion() {
       {d && call ? (
         <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}><Txt size="lg" w="heavy">{d.symbol}</Txt>{d.price != null ? <Txt num>{d.price.toFixed(2)} {d.currency}</Txt> : null}<Tag label={call[0]} tone={call[1]} />{d.source !== "ai" ? <Tag label="Price rules only" tone="warn" /> : null}</View>
-          <Txt>{d.summary}</Txt>
-          {d.agents.map((a) => <View key={a.agent} style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 8 }}><Txt w="bold">{a.name} <Txt size="sm" color="soft">{a.stance}</Txt></Txt><Txt size="sm">{a.thesis}</Txt></View>)}
+          <Txt>{plainReason(d.summary)}</Txt>
+          {d.source !== "ai" ? <Txt color="soft">Analyst viewpoints need the AI assistant, which isn’t available right now. This is based on price history only.</Txt> : d.agents.map((a) => <View key={a.agent} style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 8 }}><Txt w="bold">{a.name} <Txt size="sm" color="soft">{a.stance}</Txt></Txt><Txt size="sm">{a.thesis}</Txt></View>)}
           <Txt size="sm" color="soft">{d.disclaimer}</Txt>
         </>
       ) : null}

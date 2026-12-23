@@ -3,11 +3,21 @@ from datetime import date, timedelta
 import pytest
 
 from headroom.domain.calendar import add_months
+from headroom.domain.csv_import import parse
 from headroom.domain.entries import Flow, spend_by_slug
-from headroom.domain.forecast import Event, Everyday, everyday, headroom, project, safe_to_invest
+from headroom.domain.forecast import (
+    Event,
+    Everyday,
+    everyday,
+    headroom,
+    project,
+    safe_to_invest,
+    set_aside,
+)
 from headroom.domain.pay import manual_plan, plan_pay
 from headroom.domain.planning import budget_state, goal_state, monthly_spend
-from headroom.domain.recurring import detect, upcoming
+from headroom.domain.recurring import apply_decisions, covers, detect, upcoming
+from headroom.services.ask import Reply, grounded
 from tests.factories import CATS, E, every
 
 T = date(2026, 6, 20)
@@ -179,9 +189,9 @@ def test_everyday_ignores_bills_and_caps_outliers():
         E(T - timedelta(days=5), 500000, merchant="SOFA"),
         E(T - timedelta(days=6), 150000, merchant="RENT", cat="rent"),
     ]
-    d = everyday(rows, {"RENT"}, T)
+    d = everyday(rows, lambda e: e.merchant == "RENT", T)
     assert d.mean_cents == 2000 and d.history_days == 90
-    assert everyday([], set(), T).history_days == 0
+    assert everyday([], lambda e: False, T).history_days == 0
 
 
 def test_projection_and_safe_to_invest():
@@ -218,3 +228,114 @@ def test_monthly_payday_stays_on_its_day():
 
     plan = manual_plan(date(2026, 1, 31), 30, 0, date(2026, 2, 1), 90)
     assert plan and plan.dates == (date(2026, 2, 28), date(2026, 3, 31), date(2026, 4, 30))
+
+
+# --- found by the independent reviews ----------------------------------------
+@pytest.mark.parametrize(
+    "text,cents",
+    [
+        ("11/25/2026,LOBLAWS,82.10,,917.90\n11/26/2026,TIMS,4.10,,913.80\n", [8210, 410]),
+        ('2026-11-25,"LOBLAWS",82.10,\n', [8210]),
+        ("2026-11-25,PAY,,200.00,900.00\n", [-20000]),
+        ("2026-11-25,IGA,82.10,0.00\n2026-11-26,PAY,0.00,200.00\n", [8210, -20000]),
+        ("2026-11-25,LOBLAWS,82.10\n", [8210]),
+        ("2026-11-25,LOBLAWS,-82.10,900.00\n", [8210]),
+        ("Date;Description;Amount\n2026-11-25;LOBLAWS;-82,10\n", [8210]),
+        ("Date;Description;Amount\n2026-11-25;LOYER;-1.234,56\n", [123456]),
+        ('Date,Description,Amount\n2026-11-25,RENT,"-1,234.56"\n', [123456]),
+        ("2026-11-25,1234,CHQ,-82.10,900\n", [8210]),
+        ("2026-11-25,CHQ,1234,-82.10,900\n", [8210]),
+        ("2026-11-25,INFINITY,-5.00\n", [500]),
+    ],
+)
+def test_csv_layouts(text, cents):
+    assert [r.cents for r in parse(text).rows] == cents
+
+
+def test_fifteenth_and_month_end_is_not_biweekly():
+    ds = [date(2026, 10, 15), date(2026, 10, 30), date(2026, 11, 13), date(2026, 11, 30),
+          date(2026, 12, 15)]  # fmt: skip
+    p = plan_pay(pays(ds), date(2026, 12, 16), 40)
+    assert p.cadence == "semimonthly"
+    assert p.dates[:3] == (date(2026, 12, 31), date(2027, 1, 15))
+
+
+def test_early_monthly_pay_is_not_expected_twice():
+    ds = [date(2026, 7, 1), date(2026, 7, 31), date(2026, 9, 1), date(2026, 10, 1),
+          date(2026, 10, 30)]  # fmt: skip
+    p = plan_pay(pays(ds), date(2026, 10, 30), 40)
+    assert p.cadence == "monthly" and p.dates[0] == date(2026, 12, 1)
+
+
+def test_payday_that_has_not_landed_counts_as_today():
+    ds = [T - timedelta(days=14 * i) for i in range(6, 0, -1)]
+    assert plan_pay(pays(ds), T, 30).dates[0] == T
+    assert plan_pay(pays([*ds, T]), T, 30).dates[0] == T + timedelta(days=14)
+    late = T + timedelta(days=5)  # five days on, it is no longer just late
+    assert plan_pay(pays(ds), late, 30).dates[0] == T + timedelta(days=14)
+    assert manual_plan(T, 14, 1, T, 30, []).dates[0] == T
+    assert manual_plan(T, 14, 1, T, 30, [T]).dates[0] == T + timedelta(days=14)
+
+
+def test_twice_a_month_set_by_hand():
+    p = manual_plan(date(2026, 1, 15), 15, 1, date(2026, 1, 16), 50)
+    assert p.dates == (date(2026, 1, 31), date(2026, 2, 15), date(2026, 2, 28))
+    p = manual_plan(date(2026, 1, 1), 15, 1, date(2026, 1, 2), 40)
+    assert p.dates == (date(2026, 1, 15), date(2026, 2, 1))
+
+
+def test_one_subscription_does_not_hide_a_shop():
+    rows = [E(T - timedelta(days=i), 3000 + 137 * i, merchant="AMAZON", cat="groceries")
+            for i in range(1, 90, 4)]  # fmt: skip
+    prime = [E(add_months(T, -i), 999, merchant="AMAZON", cat="subscriptions") for i in range(1, 6)]
+    found = detect(rows + prime, T)
+    assert [s.amount_cents for s in found] == [999]
+    is_bill = covers(found)
+    assert is_bill(prime[0]) and not is_bill(rows[0])
+    assert everyday(rows + prime, is_bill, T).mean_cents > 0
+
+
+def test_hidden_bill_stays_hidden_when_its_price_drifts():
+    def sub(day, cents):
+        return [E(add_months(day, -i), cents, merchant="APPLE", cat="subscriptions")
+                for i in range(1, 6)]  # fmt: skip
+
+    found = detect(sub(T, 1381) + sub(T - timedelta(days=9), 399), T)
+    left = apply_decisions(found, {"APPLE#1388"}, set(), [])
+    assert [s.amount_cents for s in left] == [399]
+
+
+def test_rent_paid_early_once_is_still_rent():
+    rows = [E(d, 180000, merchant="RENT", cat="rent")
+            for d in (date(2026, 3, 1), date(2026, 4, 1), date(2026, 4, 24))]  # fmt: skip
+    assert detect(rows, date(2026, 5, 2))
+
+
+def test_goal_stops_at_its_target():
+    ev = set_aside(50000, 1000, T, 60)
+    assert -sum(e.cents for e in ev) == 1000
+    assert -sum(e.cents for e in set_aside(30000, 10**9, T, 30)) == round(30000 * 30 / 30.4375)
+
+
+FACTS = [
+    {"id": "f0", "label": "Headroom until next payday", "value": "-$500.00"},
+    {"id": "f1", "label": "Headroom ends on", "value": "December 5, 2026"},
+]
+
+
+@pytest.mark.parametrize(
+    "answer,ok",
+    [
+        ("You are at -$500 until December 5.", True),
+        ("You have $500.00 left.", False),
+        ("You can safely spend $5k.", False),
+        ("You have $5 million.", False),
+        ("Spend five thousand dollars.", False),
+        ("Spend 5 dollars.", False),
+        ("I can't tell from your figures.", True),
+    ],
+)
+def test_only_true_figures_pass(answer, ok):
+    assert grounded(Reply(answer=answer, facts=["f0"]), FACTS, "How am I doing?") is ok
+    if ok and "$" in answer:
+        assert not grounded(Reply(answer=answer, facts=[]), FACTS, "How am I doing?")

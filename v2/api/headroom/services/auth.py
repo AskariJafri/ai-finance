@@ -4,19 +4,22 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from headroom import v1_client
+from headroom import v1_tables as v1
 from headroom.config import settings
 from headroom.db import now
 from headroom.errors import Unauthorized
 from headroom.models import AuthSession, Profile, V1Credential
-from headroom.security import access_token, digest, encrypt, new_refresh_token
+from headroom.security import access_token, encrypt, read_refresh_token, refresh_token
 
 # A client that never received our reply will retry with the old token.
 REUSE_GRACE = timedelta(seconds=20)
+# However active, a session ends and asks for the password again.
+MAX_AGE = timedelta(days=180)
 
 
 async def start(session: AsyncSession, pair: dict[str, Any], device: str) -> dict[str, Any]:
@@ -52,43 +55,54 @@ async def start(session: AsyncSession, pair: dict[str, Any], device: str) -> dic
             index_elements=[V1Credential.user_id], set_={**tokens, "updated_at": t}
         )
     )
-    refresh = new_refresh_token()
     row = AuthSession(
         id=uuid.uuid4(),
         user_id=user_id,
-        refresh_hash=digest(refresh),
+        generation=0,
         rotated_at=t,
         expires_at=t + timedelta(days=settings.refresh_token_days),
         device=device[:120] or "Unknown device",
     )
     session.add(row)
     await session.commit()
-    return {"access_token": access_token(user_id, row.id), "refresh_token": refresh}
+    return {
+        "access_token": access_token(user_id, row.id),
+        "refresh_token": refresh_token(row.id, 0),
+    }
 
 
 async def refresh(session: AsyncSession, token: str) -> dict[str, Any]:
-    h = digest(token)
-    row = (
-        await session.execute(
-            select(AuthSession)
-            .where(or_(AuthSession.refresh_hash == h, AuthSession.previous_hash == h))
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
+    session_id, generation = read_refresh_token(token)
+    row = await session.scalar(
+        select(AuthSession).where(AuthSession.id == session_id).with_for_update()
+    )
     t = now()
-    if row is None or row.revoked_at or row.expires_at <= t:
+    if row is None or row.revoked_at or min(row.expires_at, row.created_at + MAX_AGE) <= t:
         raise Unauthorized("Your session has expired.")
-    if row.refresh_hash != h and t - row.rotated_at > REUSE_GRACE:
-        # An old token turning up later means a copy exists. End the session.
-        row.revoked_at = t
-        await session.commit()
-        raise Unauthorized("Your session has expired.", code="token_reused")
-    new = new_refresh_token()
-    row.previous_hash, row.refresh_hash = h, digest(new)
-    row.rotated_at = t
-    row.expires_at = t + timedelta(days=settings.refresh_token_days)
+    if not await is_active(session, row.user_id):
+        raise Unauthorized("This account is not active.")
+    if generation != row.generation:
+        if generation != row.generation - 1 or t - row.rotated_at > REUSE_GRACE:
+            # An old token turning up later means a copy exists. End the session.
+            row.revoked_at = t
+            await session.commit()
+            raise Unauthorized("Your session has expired.", code="token_reused")
+    else:
+        row.generation += 1
+        row.rotated_at = t
+        row.expires_at = t + timedelta(days=settings.refresh_token_days)
+    pair = {
+        "access_token": access_token(row.user_id, row.id),
+        "refresh_token": refresh_token(row.id, row.generation),
+    }
     await session.commit()
-    return {"access_token": access_token(row.user_id, row.id), "refresh_token": new}
+    return pair
+
+
+async def is_active(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """V1 owns accounts. One disabled or deleted there is closed here too."""
+    u = v1.users
+    return bool(await session.scalar(select(u.c.is_active).where(u.c.id == user_id)))
 
 
 async def revoke(

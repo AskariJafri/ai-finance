@@ -52,6 +52,24 @@ export function ago(iso: string | null, now = Date.now()): string {
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+/** V1's engine explains itself in trading shorthand. Say it in plain words. */
+export function plainReason(text: string): string {
+  const m = /^Rules-based read \((.*)\); AI offline\.?$/s.exec(text.trim());
+  if (!m) return text.replace(/\b1 share\(s\)/g, "1 share").replace("share(s)", "shares").replace(" That is the risk nobody is paid to take.", " Spreading money across more holdings lowers it.");
+  const s = m[1]!;
+  const said: string[] = [];
+  const year = /momentum ([+-]\d+)%/.exec(s);
+  if (year) said.push(Number(year[1]) >= 0 ? `up ${Number(year[1])}% over the past year` : `down ${-Number(year[1])}% over the past year`);
+  if (/at 52-wk high/.test(s)) said.push("at its highest price in a year");
+  const off = /(\d+)% below 52-wk high/.exec(s);
+  if (off) said.push(`${off[1]}% below its highest price in a year`);
+  if (!year && /uptrend|above 200-day/.test(s)) said.push("trending up");
+  if (!year && /downtrend|below 200-day/.test(s)) said.push("trending down");
+  if (/trailing stop hit/.test(s)) said.push("has fallen far enough from its high to suggest selling");
+  if (/spiked this month/.test(s)) said.push("jumped this month, so waiting may be wiser");
+  return said.length ? `Based on price only: ${said.join(", ")}.` : "Based on price only, with no strong signal either way.";
+}
+
 export const EVERY: Record<string, string> = {
   weekly: "week", biweekly: "two weeks", monthly: "month", quarterly: "three months", yearly: "year",
 };

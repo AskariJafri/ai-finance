@@ -1,5 +1,5 @@
 import { X, type LucideIcon } from "lucide-react-native";
-import { createElement, useId, useState, useSyncExternalStore, type PropsWithChildren, type ReactNode } from "react";
+import { createContext, createElement, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type PropsWithChildren, type ReactNode } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View,
   type TextInputProps, type ViewStyle,
@@ -19,6 +19,14 @@ export function useWide(at = WIDE) {
   const ready = useSyncExternalStore(never, () => true, () => Platform.OS !== "web");
   return ready && width >= at;
 }
+
+/** Space and arrows, which browsers only give to native controls. */
+type Key = { key: string; preventDefault: () => void; currentTarget: unknown };
+export const onKey = (run: (key: string, e: Key) => boolean): object =>
+  Platform.OS === "web" ? { onKeyDown: (e: Key) => { if (run(e.key, e)) e.preventDefault(); } } : {};
+export const onSpace = (press: () => void) => onKey((k) => { if (k !== " ") return false; press(); return true; });
+/** Lets a sheet know something in it changed, so a stray tap can't discard it. */
+const Touch = createContext<() => void>(() => {});
 
 type BtnProps = {
   label: string; onPress?: () => void; kind?: "primary" | "soft" | "plain" | "danger"; busy?: boolean; disabled?: boolean;
@@ -90,26 +98,38 @@ export function Columns({ left, right, ratio = [3, 2] }: { left: ReactNode; righ
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   const { c } = useTheme();
+  const touch = useContext(Touch);
+  const pick = (v: T) => { touch(); onChange(v); };
+  const move = (i: number) => onKey((k, e) => {
+    if (k === " ") { pick(options[i]!.value); return true; }
+    const step = k === "ArrowRight" || k === "ArrowDown" ? 1 : k === "ArrowLeft" || k === "ArrowUp" ? -1 : 0;
+    if (!step) return false;
+    const n = (i + step + options.length) % options.length;
+    pick(options[n]!.value);
+    ((e.currentTarget as HTMLElement).parentElement?.children[n] as HTMLElement | undefined)?.focus();
+    return true;
+  });
+  // Wraps rather than scrolls: an option off the edge is an option nobody finds.
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, maxWidth: "100%" }}>
-      <View role="radiogroup" aria-label={label} style={{ flexDirection: "row", backgroundColor: c.sunk, borderRadius: 24, padding: 4, gap: 2 }}>
-        {options.map((o) => {
-          const on = o.value === value;
-          return (
-            <Pressable key={o.value} role="radio" aria-checked={on} onPress={() => onChange(o.value)}
-              style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 22, justifyContent: "center", backgroundColor: on ? c.card : "transparent" }}>
-              <Txt size="sm" w={on ? "bold" : "semi"} color={on ? "ink" : "soft"}>{o.label}</Txt>
-            </Pressable>
-          );
-        })}
-      </View>
-    </ScrollView>
+    <View role="radiogroup" aria-label={label} style={{ flexDirection: "row", flexWrap: "wrap", alignSelf: "flex-start", maxWidth: "100%", backgroundColor: c.sunk, borderRadius: 26, padding: 4, gap: 2 }}>
+      {options.map((o, i) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} role="radio" aria-checked={on} tabIndex={on ? 0 : -1} onPress={() => pick(o.value)} {...move(i)}
+            style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 22, justifyContent: "center", backgroundColor: on ? c.card : "transparent" }}>
+            <Txt size="sm" w={on ? "bold" : "semi"} color={on ? "ink" : "soft"}>{o.label}</Txt>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 export function Check({ label, sub, value, onChange }: { label: string; sub?: string; value: boolean; onChange: (v: boolean) => void }) {
   const { c } = useTheme();
+  const touch = useContext(Touch);
+  const flip = () => { touch(); onChange(!value); };
   return (
-    <Pressable role="switch" aria-checked={value} aria-label={label} onPress={() => onChange(!value)} style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48 }}>
+    <Pressable role="switch" aria-checked={value} aria-label={label} onPress={flip} {...onSpace(flip)} style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48 }}>
       <View style={{ flex: 1 }}>
         <Txt w="semi">{label}</Txt>
         {sub ? <Txt size="sm" color="soft">{sub}</Txt> : null}
@@ -122,8 +142,10 @@ export function Check({ label, sub, value, onChange }: { label: string; sub?: st
 }
 
 type FieldProps = Omit<TextInputProps, "style"> & { label: string; hint?: string; error?: string | null; date?: boolean; prefix?: string };
-export function Field({ label, hint, error, date, prefix, ...rest }: FieldProps) {
+export function Field({ label, hint, error, date, prefix, onChangeText, ...rest }: FieldProps) {
   const { c } = useTheme();
+  const touch = useContext(Touch);
+  const typed = (v: string) => { touch(); onChangeText?.(v); };
   const id = useId();
   const [focus, setFocus] = useState(false);
   const common = { flex: 1, minWidth: 0, minHeight: rest.multiline ? 110 : 48, fontSize: 16, fontFamily: "Nunito_600SemiBold", color: c.ink, paddingVertical: 10 } as const;
@@ -135,10 +157,10 @@ export function Field({ label, hint, error, date, prefix, ...rest }: FieldProps)
         {date && Platform.OS === "web"
           ? createElement("input", {
               type: "date", value: rest.value ?? "", "aria-label": label, "aria-describedby": id + "h", "aria-invalid": Boolean(error) || undefined, onFocus: () => setFocus(true), onBlur: () => setFocus(false),
-              onChange: (e: { target: { value: string } }) => rest.onChangeText?.(e.target.value),
+              onChange: (e: { target: { value: string } }) => typed(e.target.value),
               style: { ...common, paddingTop: 0, paddingBottom: 0, border: 0, outline: "none", background: "transparent" },
             })
-          : <TextInput {...rest} {...(date ? { placeholder: "YYYY-MM-DD", inputMode: "numeric" as const } : {})} aria-label={label} aria-describedby={id + "h"} aria-invalid={Boolean(error) || undefined}
+          : <TextInput {...rest} onChangeText={typed} {...(date ? { placeholder: "YYYY-MM-DD", inputMode: "numeric" as const } : {})} aria-label={label} aria-describedby={id + "h"} aria-invalid={Boolean(error) || undefined}
               placeholderTextColor={c.soft} onFocus={(e) => { setFocus(true); rest.onFocus?.(e); }} onBlur={(e) => { setFocus(false); rest.onBlur?.(e); }}
               style={[common, rest.multiline && { textAlignVertical: "top" }, Platform.OS === "web" && ({ outlineStyle: "none" } as object)]} />}
       </View>
@@ -147,20 +169,42 @@ export function Field({ label, hint, error, date, prefix, ...rest }: FieldProps)
   );
 }
 
+/** The last control used outside any sheet, for focus to come back to. */
+let opener: HTMLElement | null = null;
+if (Platform.OS === "web" && typeof document !== "undefined") {
+  document.addEventListener("focusin", (e) => {
+    const el = e.target as HTMLElement;
+    if (el !== document.body && !el.closest("[role=dialog]")) opener = el;
+  });
+}
+function returnFocus() {
+  if (document.querySelector("[role=dialog]") || (document.activeElement && document.activeElement !== document.body)) return;
+  const heading = document.querySelector<HTMLElement>("h1");
+  if (opener?.isConnected) opener.focus();
+  else if (heading) { heading.tabIndex = -1; heading.style.outline = "none"; heading.focus(); }
+}
+
 export function Sheet({ open, onClose, title, children, footer }: PropsWithChildren<{ open: boolean; onClose: () => void; title: string; footer?: ReactNode }>) {
   const { c } = useTheme();
   const inset = useSafeAreaInsets();
   const wide = useWide(720);
+  const changed = useRef(false);
+  const touch = useMemo(() => () => { changed.current = true; }, []);
+  useEffect(() => {
+    if (!open) return;
+    changed.current = false;
+    return () => { if (Platform.OS === "web") setTimeout(returnFocus, 80); };
+  }, [open]);
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} aria-label={title}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, justifyContent: wide ? "center" : "flex-end", alignItems: "center", backgroundColor: c.scrim }}>
-        <Pressable aria-hidden tabIndex={-1} onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+        <Pressable aria-hidden tabIndex={-1} onPress={() => { if (!changed.current) onClose(); }} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
         <View style={{ width: "100%", maxWidth: 560, maxHeight: "90%", backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomLeftRadius: wide ? 28 : 0, borderBottomRightRadius: wide ? 28 : 0, paddingBottom: wide ? 0 : inset.bottom }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 22, paddingRight: 10, paddingTop: 12, gap: 8 }}>
             <Txt h={2} size="lg" w="heavy" style={{ flexShrink: 1 }}>{title}</Txt>
             <IconButton icon={X} label="Close" onPress={onClose} />
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 22, paddingTop: 10, gap: 16 }}>{children}</ScrollView>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 22, paddingTop: 10, gap: 16 }}><Touch.Provider value={touch}>{children}</Touch.Provider></ScrollView>
           {footer ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 16, paddingHorizontal: 22, borderTopWidth: 1, borderColor: c.line }}>{footer}</View> : null}
         </View>
       </KeyboardAvoidingView>

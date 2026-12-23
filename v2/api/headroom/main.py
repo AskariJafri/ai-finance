@@ -21,6 +21,8 @@ from headroom.errors import AppError
 from headroom.routes import account, money, services
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+# Its request lines include query strings, such as tickers someone looked up.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("headroom")
 
 

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { message } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
-import { Banner, Button, Field, Txt } from "./index";
+import { Banner, Button, Field, Skeleton, Txt } from "./index";
 import { Meta } from "./site";
 
 export function Sign({ up }: { up?: boolean }) {
@@ -17,6 +17,7 @@ export function Sign({ up }: { up?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (state === "in") return <Redirect href={up ? "/welcome" : "/today"} />;
+  // Fields appear once the page is live: text typed before that would be lost.
   const checkEmail = () => (/^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : "Enter an email like name@example.com.");
   const checkPass = () => (password.length === 0 ? "Enter your password." : up && password.length < 8 ? "Use at least 8 characters." : undefined);
   const submit = async () => {
@@ -36,11 +37,13 @@ export function Sign({ up }: { up?: boolean }) {
           <Txt h={1} size="xxl" w="heavy">{up ? "Create an account" : "Sign in"}</Txt>
           <Txt color="soft">{up ? "Already use AI Finance? Sign in with that account instead, and your transactions will be here." : "Your AI Finance email and password work here."}</Txt>
         </View>
+        {state === "loading" ? <Skeleton rows={5} /> : <>
         {error ? <View role="alert"><Banner tone="bad" title={error} /></View> : null}
         {up ? <Field label="Name (optional)" value={name} onChangeText={setName} autoComplete="name" /> : null}
         <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" inputMode="email" error={bad.email} onBlur={() => email.trim() && setBad((b) => ({ ...b, email: checkEmail() }))} />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete={up ? "new-password" : "current-password"} hint={up ? "At least 8 characters" : undefined} error={bad.password} onSubmitEditing={submit} />
         <Button full label={up ? "Create account" : "Sign in"} busy={busy} onPress={submit} />
+        </>}
         <Link href={up ? "/sign-in" : "/sign-up"} style={{ color: c.primary, fontFamily: "Nunito_700Bold", fontSize: 16, lineHeight: 24, paddingVertical: 10, textAlign: "center" }}>{up ? "Sign in instead" : "Create an account"}</Link>
       </View>
     </ScrollView>

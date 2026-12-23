@@ -8,7 +8,7 @@ import { useEdit } from "@/lib/edits";
 import { ago, day, EVERY, money, plural } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { Category, Item } from "@/lib/types";
-import { Button, Card, Empty, Head, Load, Page, Txt, useToast } from "@/ui";
+import { Button, Card, Empty, Head, Load, Page, Txt, useToast, onSpace } from "@/ui";
 import { HEALTH } from "@/ui/health";
 import { CategorySheet, useCategories } from "@/ui/picker";
 import { useSync } from "./today";
@@ -121,7 +121,7 @@ function Uncategorized({ rows }: { rows: Item[] }) {
         const id = idea(r);
         return (
           <View key={r.key} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderColor: c.line }}>
-            <Pressable role="checkbox" aria-checked={on} aria-label={`Select ${r.title}`} onPress={() => toggle(r.key)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginLeft: -10 }}>
+            <Pressable role="checkbox" aria-checked={on} aria-label={`Select ${r.title}`} onPress={() => toggle(r.key)} {...onSpace(() => toggle(r.key))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginLeft: -10 }}>
               <View style={{ width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: on ? c.primary : c.field, backgroundColor: on ? c.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Check size={16} color={c.onPrimary} strokeWidth={3} /> : null}</View>
             </Pressable>
             <View style={{ flexGrow: 1, flexBasis: 150 }}>

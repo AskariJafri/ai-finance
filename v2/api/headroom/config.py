@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from cryptography.fernet import Fernet
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PRODUCT_NAME = "Headroom"
 DEV_SECRET = "dev-only-secret-change-me-dev-only-secret"  # noqa: S105
 DEV_KEY = "ZGV2LW9ubHkta2V5LWRldi1vbmx5LWtleS0xMjM0NTY="
+
+
+def _valid_key(key: str) -> bool:
+    try:
+        Fernet(key.encode())
+    except ValueError:
+        return False
+    return True
 
 
 class LLMEndpoint(BaseModel):
@@ -89,14 +99,24 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _refuse_dev_secrets(self) -> Self:
+        if self.environment != "production" and os.environ.get("VERCEL"):
+            raise ValueError("Set ENVIRONMENT=production on Vercel.")
         if self.environment == "production":
             weak = [
                 name
                 for name, bad in (
-                    ("SESSION_SECRET", self.session_secret == DEV_SECRET),
-                    ("ENCRYPTION_KEY", self.encryption_key == DEV_KEY),
+                    (
+                        "SESSION_SECRET",
+                        self.session_secret == DEV_SECRET or len(self.session_secret) < 32,
+                    ),
+                    (
+                        "ENCRYPTION_KEY",
+                        self.encryption_key == DEV_KEY or not _valid_key(self.encryption_key),
+                    ),
                     ("CORS_ORIGINS", "*" in self.cors_origins or "localhost" in self.cors_origins),
                     ("CRON_SECRET", len(self.cron_secret) < 24),
+                    ("DATABASE_SSL", not self.database_ssl),
+                    ("TRUST_PROXY_HEADERS", not self.trust_proxy_headers),
                     ("V1_API_URL", not self.v1_api_url.startswith("https://")),
                 )
                 if bad

@@ -8,6 +8,7 @@ export type Today = {
   forecast: Point[]; events: { date: string; cents: number; label: string; kind: string }[];
   next_bills: { date: string; cents: number; label: string }[];
   month: { spend_cents: number; income_cents: number; last_month_same_point_cents: number };
+  likely_pay: { id: string; name: string; cents: number; category_id: string } | null;
   review_count: number; unconverted: string[]; has_accounts: boolean;
 };
 export type Item = {
@@ -21,7 +22,7 @@ export type Txn = {
   account: string | null; account_id: string; category: { id: string; name: string; slug: string } | null; flow: string; pending: boolean; excluded: boolean; note: string | null; edited: boolean;
 };
 export type TxnPage = { items: Txn[]; total: number; spend_cents: number; income_cents: number; accounts: { id: string; name: string; mask: string | null }[] };
-export type EditResult = { changed: number; undo: Record<string, unknown>[]; remembered: string[] };
+export type EditResult = { changed: number; undo: Record<string, unknown>[]; remembered: { pattern: string; category_id: string | null }[] };
 export type Budget = { id: string; category_id: string; name: string; amount_cents: number; rollover: boolean; carried_cents: number; available_cents: number; spent_cents: number; left_cents: number };
 export type Budgets = { month: string; elapsed: number; budgets: Budget[]; unbudgeted_cents: number };
 export type Goal = { id: string; name: string; target_cents: number; saved_cents: number; monthly_cents: number; target_date: string | null; done: boolean; remaining_cents: number; finish: string | null; needed_monthly_cents: number | null; on_track: boolean | null };
@@ -39,7 +40,7 @@ export type Position = { symbol: string; name: string | null; qty: number; curre
 export type Portfolio = { connected: boolean; prices_as_of: string | null; account: { equity: number; cash: number; invested: number; unrealized_pl: number; unrealized_pl_pct: number; day_pl: number | null; day_pl_pct: number | null } | null; positions: Position[]; stale_symbols: string[]; disclaimer: string };
 export type Holding = { id: string; symbol: string; name: string | null; qty: number; avg_cost: number; currency: string; is_synced: boolean };
 export type Order = { id: string; kind: string; symbol: string; side: "buy" | "sell"; qty: number | null; notional: number | null; est_value: number; reason: string; status: string; created_at: string; broker_order_id: string | null; status_detail: string | null };
-export type Broker = { id: string; account_name: string | null; institution_name: string | null; number_masked: string | null; cash: number; total_value: number; trading_enabled: boolean; status: string; last_synced_at: string | null };
+export type Broker = { id: string; account_name: string | null; institution_name: string | null; number_masked: string | null; cash: number; total_value: number; currency: string; trading_enabled: boolean; status: string; last_synced_at: string | null };
 export type DeployPlan = { amount: number; sizing: "shares" | "dollars"; picks: { symbol: string; name: string | null; qty: number; price: number; est_value: number; weight: number; confidence: number; rationale: string }[]; passed: { symbol: string; action: string; reason: string }[]; invested: number; cash_remaining: number; considered: number; source: string; note: string; disclaimer: string };
 export type Action = { symbol: string; name: string | null; side: "buy" | "sell"; action: "EXIT" | "TRIM" | "ADD" | "NEW"; amount: number; qty: number | null; price: number; current_weight: number; projected_weight: number; confidence: number; reason: string; signal?: string | null };
 export type ActionRun = { id: string; status: "running" | "done" | "failed"; error: string | null; created_at: string; result: { equity: number; cash_before: number; cash_after: number; sizing: "shares" | "dollars"; actions: Action[]; holds: { symbol: string; weight: number; reason: string }[]; source: string; ai_note?: string | null; note: string; factors: { breaches: { message: string; binding: boolean }[] } | null; disclaimer: string } | null };
@@ -47,7 +48,7 @@ export type SeriesPoint = { date: string; value: number };
 export type Metrics = { cagr: number | null; ann_vol: number | null; sharpe: number | null; max_drawdown: number | null; trades: number };
 export type Backtest = { equity_curve: SeriesPoint[]; benchmark_curve: SeriesPoint[]; metrics: Metrics; benchmark_metrics: Metrics; data_start: string | null; disclaimer: string };
 export type Risk = { portfolio: { ann_vol: number | null; sharpe: number | null; max_drawdown: number | null; beta: number | null; var_95: number | null; var_95_amount_cad: number | null }; concentration: { effective_n: number; top_symbol: string | null; top_weight: number | null } | null; per_position: { symbol: string; weight: number; ann_vol: number | null; beta: number | null; max_drawdown: number | null }[]; reason: string | null; data_quality: { days_used: number }; disclaimer: string };
-export type Projection = { start_value: number; months: number[]; bands: Record<"p5" | "p25" | "p50" | "p75" | "p95", number[]>; prob_loss: number; framing: string; disclaimer: string };
+export type Projection = { start_value: number; months: number[]; bands: Record<"p5" | "p25" | "p50" | "p75" | "p95", number[]>; prob_loss: number; assumptions: { mu_ann: number; window_days: number }; framing: string; disclaimer: string };
 export type Scenario = { key: string; name: string; description: string; portfolio_impact: { amount: number; pct: number }; index_recovery: { months: number | null; note: string }; disclaimer: string };
 export type Committee = { symbol: string; price: number | null; currency: string; action: string; confidence: number; summary: string; source: string; agents: { agent: string; name: string; stance: string; confidence: number; thesis: string }[]; disclaimer: string };
 export type Paper = { account: { cash: number; invested: number; equity: number; unrealized_pl: number }; positions: { symbol: string; qty: number; avg_price: number; price: number | null; market_value: number; unrealized_pl: number }[]; disclaimer: string };

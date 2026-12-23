@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from headroom.domain.entries import UNCATEGORIZED, Flow
+from headroom.domain.recurring import covers
 from headroom.models import ReviewDecision
 from headroom.services.money import Money
 
@@ -78,10 +79,10 @@ async def queue(
             )
 
     entries = [e for e in m.ledger.entries if e.date >= since and not e.excluded]
-    bill_merchants = {s.key.partition("#")[0] for s in m.series}
+    is_bill = covers(m.series)
     last: dict[tuple, Any] = {}
     for e in entries:
-        if e.flow is not Flow.SPEND or e.cents < 500 or e.merchant in bill_merchants or e.pending:
+        if e.flow is not Flow.SPEND or e.cents < 500 or is_bill(e) or e.pending:
             continue
         k = (e.account_id, e.merchant, e.cents)
         first = last.get(k)

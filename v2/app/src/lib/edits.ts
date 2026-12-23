@@ -14,7 +14,7 @@ export function useEdit(onDone?: () => void) {
     { onDone: (r, v) => {
       onDone?.();
       toast.show(v.said, { undo: () => {
-        api("POST", "/transactions/undo", { rows: r.undo, forget: r.remembered })
+        api("POST", "/transactions/undo", { rows: r.undo, rules: r.remembered })
           .then(() => client.invalidateQueries()).then(() => toast.show("Undone.")).catch((e) => toast.show(message(e), { bad: true }));
       } });
     } },

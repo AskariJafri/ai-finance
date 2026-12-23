@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-import secrets
+import hmac
 import uuid
 from datetime import timedelta
 from functools import lru_cache
@@ -33,8 +33,23 @@ def decrypt(value: str) -> str:
     return cipher().decrypt(value.encode()).decode()
 
 
-def new_refresh_token() -> str:
-    return secrets.token_urlsafe(48)
+def refresh_token(session_id: uuid.UUID, generation: int) -> str:
+    """Numbered and signed, so the same step always yields the same token: two
+    tabs refreshing together agree, and any earlier token is recognisable."""
+    body = f"{session_id.hex}.{generation}"
+    key = f"refresh:{settings.session_secret}".encode()
+    return f"{body}.{hmac.new(key, body.encode(), hashlib.sha256).hexdigest()}"
+
+
+def read_refresh_token(token: str) -> tuple[uuid.UUID, int]:
+    try:
+        sid, generation, _ = token.split(".")
+        session_id, n = uuid.UUID(sid), int(generation)
+    except ValueError as exc:
+        raise Unauthorized("Your session has expired.") from exc
+    if not hmac.compare_digest(token.encode(), refresh_token(session_id, n).encode()):
+        raise Unauthorized("Your session has expired.")
+    return session_id, n
 
 
 def digest(value: str) -> str:

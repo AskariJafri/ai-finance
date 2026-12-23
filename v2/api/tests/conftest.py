@@ -80,6 +80,7 @@ class Outside:
         self.accounts = {}  # email -> (user id, password)
         self.v1_down = False
         self.refresh_ok = True
+        self.refresh_status = 401
         self.expired = False
         self.v1 = {}  # (method, path) -> json | (status, json)
         self.plaid = {}
@@ -128,7 +129,7 @@ class Outside:
             return self._pair(uid, 201)
         if path == "/auth/refresh":
             if not self.refresh_ok:
-                return httpx.Response(401, json={"detail": "no"})
+                return httpx.Response(self.refresh_status, json={"detail": "no"})
             self.expired = False
             return self._pair(
                 jwt.decode(body["refresh_token"], options={"verify_signature": False})["sub"]
@@ -192,7 +193,13 @@ def join(api, outside):
         email = f"{uuid.uuid4().hex[:10]}@example.com"
         r = await api.post("/api/auth/sign-up", json={"email": email, "password": password})
         assert r.status_code == 201, r.text
-        await _run(ADMIN_DB, "delete from v2.rate_limits")
+        uid = outside.accounts[email][0]
+        await _run(
+            ADMIN_DB,
+            "delete from v2.rate_limits",
+            "insert into public.users(id,email,password_hash,is_active)"
+            f" values('{uid}','{email}','x',true)",
+        )
         return Person(api, email, outside.accounts[email][0], r.json())
 
     return make

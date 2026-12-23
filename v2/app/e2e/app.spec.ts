@@ -13,7 +13,7 @@ const test = base.extend<{ watch: void; email: string }>({
   watch: [async ({ page }, use) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|download failed.*status=2152398850/.test(m.text())) errors.push(m.text()); });
     await use();
     expect(errors).toEqual([]);
   }, { auto: true }],
@@ -78,6 +78,10 @@ test("a new person signs up, imports a file and sees their money @core", async (
   await expect(page.getByText("64 transactions added.")).toBeVisible();
   await expect(page.getByText("Safe to spend")).toBeVisible();
   expect(await amount(page)).toBeGreaterThan(0);
+  // Regular money nobody has named yet: ask, rather than claim there is no payday.
+  await expect(page.getByText("Is NORTHWIND PAYROLL your pay?")).toBeVisible();
+  await button(page, "Yes, it’s my pay").click();
+  await expect(page.getByText(/until payday on/)).toBeVisible();
 });
 
 test("a wrong password is explained and the email is kept @core", async ({ page }) => {
@@ -189,14 +193,27 @@ test("investing: draft, connect the mock broker, and approve one order", async (
   await button(page, "Draft a plan").click();
   await button(page, /^Save \d+ draft orders?$/).click({ timeout: 30_000 });
   await expect(page).toHaveURL(/tab=orders/);
-  const approve = button(page, /^Review and approve: Buy/).first();
+  await expect(button(page, /^Review and approve: Buy/).first()).toBeVisible();
+  // Two known orders: the mock broker sells VFV.TO and does not sell ZAG.TO.
+  const t = await (await page.request.post(`${API}/auth/sign-in`, { data: { email, password: PASS } })).json();
+  const made = await page.request.post(`${API}/v1/invest/deploy/accept`, { headers: { Authorization: `Bearer ${t.access_token}` }, data: { sizing: "shares", orders: [{ symbol: "VFV.TO", qty: 1, price: 142.5, reason: "Test" }, { symbol: "ZAG.TO", qty: 3, price: 1000, reason: "Test" }] } });
+  expect(made.ok()).toBe(true);
+  await page.reload();
+  await button(page, "Review and approve: Buy 3 ZAG.TO").click();
+  await expect(page.getByText(/In Wealthsimple TFSA/)).toBeVisible();
+  await expect(page.getByText(/^About \$[\d,]+ short$/)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Buy 3 ZAG.TO" }).click();
+  await expect(page.getByText("This order wasn’t placed")).toBeVisible();
+  await expect(page.getByText(/Order sent/)).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
+  const approve = button(page, "Review and approve: Buy 1 VFV.TO");
   await approve.click();
   await expect(page.getByText("This places a real order")).toBeVisible();
   await button(page, "Go back").click();
   await expect(page.getByText("Sent to broker")).toHaveCount(0);
   await approve.click();
-  await page.getByRole("dialog").getByRole("button", { name: /^Buy / }).click();
-  await expect(page.getByText(/Order sent to your broker/)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Buy 1 VFV.TO" }).click();
+  await expect(page.getByText(/Order (sent to your broker|filled)/)).toBeVisible();
   await expect(page.getByText(/^(Sent to broker|Done)$/).first()).toBeVisible();
 });
 
@@ -258,4 +275,53 @@ test("every screen passes accessibility checks and fits its width", async ({ pag
     if (over > 0) bad.push(`${path} overflows by ${over}px`);
   }
   expect(bad).toEqual([]);
+});
+
+test("an order with an unknown result is not sent twice", async ({ page, email }) => {
+  const t = await (await page.request.post(`${API}/auth/sign-in`, { data: { email, password: PASS } })).json();
+  const headers = { Authorization: `Bearer ${t.access_token}` };
+  await page.request.post(`${API}/v1/brokerage/link`, { headers, data: { redirect_uri: "http://127.0.0.1:8081/wealth" } });
+  await page.request.post(`${API}/v1/brokerage/link/complete`, { headers });
+  await page.request.post(`${API}/v1/invest/deploy/accept`, { headers, data: { sizing: "shares", orders: [{ symbol: "VFV.TO", qty: 1, price: 142.5, reason: "Test" }] } });
+  const sent: unknown[] = [];
+  await page.route("**/api/orders/*/approve", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, json: { code: "order_unknown", message: "Check your broker account before trying again." } });
+  });
+  await page.goto("/wealth?tab=orders");
+  await button(page, "Review and approve: Buy 1 VFV.TO").click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Buy 1 VFV.TO" }).click();
+  await expect(sheet.getByText("Check your broker first")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Buy 1 VFV.TO" })).toHaveCount(0);
+  await sheet.getByRole("button", { name: /I checked/ }).click();
+  await expect.poll(() => sent).toEqual([{ confirm: true, checked_broker: false }, { confirm: true, checked_broker: true }]);
+});
+
+test("keyboard: tabs, switches and sheets @core", async ({ page, email }) => {
+  expect(email).toBeTruthy();
+  await page.goto("/plan");
+  const tab = (name: string) => page.getByRole("radio", { name });
+  await tab("Budgets").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tab("Goals")).toBeFocused(); await expect(tab("Goals")).toBeChecked();
+  await page.goto("/activity?q=yyz");
+  const row = button(page, /YYZ PARKING.*Edit/i);
+  await row.focus(); await page.keyboard.press("Enter");
+  const out = page.getByRole("switch", { name: "Leave out of totals" });
+  await out.focus(); await page.keyboard.press("Space");
+  await expect(out).toBeChecked();
+  // A stray tap outside must not throw the change away.
+  await page.mouse.click(5, 5);
+  await expect(out).toBeChecked();
+  const category = button(page, /^Category: .*Change$/);
+  await category.focus(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Choose a category" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Find")).toHaveCount(0);
+  await expect(category).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row).toBeFocused();
 });

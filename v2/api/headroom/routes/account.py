@@ -14,14 +14,19 @@ from headroom.deps import DB, UserId, client_ip
 from headroom.errors import AppError
 from headroom.limits import plan_dict
 from headroom.models import (
+    Account,
     AuthSession,
+    BalanceSnapshot,
     Budget,
+    Category,
+    ChatMessage,
     Connection,
     Goal,
     Overlay,
     Profile,
     RecurringSeries,
     RegisteredRoom,
+    ReviewDecision,
     Rule,
     V1Credential,
 )
@@ -150,7 +155,11 @@ async def update_me(body: ProfilePatch, user: UserId, db: DB) -> dict[str, Any]:
 
 
 # Never exported: credentials, tokens and hashes.
-EXPORT = (Budget, Goal, Overlay, Rule, RecurringSeries, RegisteredRoom)
+EXPORT = (
+    Category, Budget, Goal, Overlay, Rule, RecurringSeries, RegisteredRoom, ReviewDecision,
+    Connection, Account, BalanceSnapshot, ChatMessage,
+)  # fmt: skip
+PRIVATE = {"user_id", "token_encrypted", "cursor", "item_id", "external_id"}
 
 
 @router.get("/export")
@@ -163,7 +172,7 @@ async def export(user: UserId, db: DB) -> dict[str, Any]:
     for model in EXPORT:
         rows = await db.scalars(select(model).where(model.user_id == user))
         out[model.__tablename__] = [
-            {c.key: getattr(r, c.key) for c in model.__table__.columns if c.key != "user_id"}
+            {c.key: getattr(r, c.key) for c in model.__table__.columns if c.key not in PRIVATE}
             for r in rows
         ]
     return out
@@ -180,14 +189,14 @@ async def erase(body: Erase, user: UserId, db: DB) -> dict[str, Any]:
     await rate_limit(db, "erase", digest(str(user)), 5, 15)
     await v1_client.sign_in(p.email, body.password)
     kept: list[str] = []
-    for conn in list(
-        await db.scalars(
-            select(Connection).where(Connection.user_id == user, Connection.kind == "plaid")
+    linked = await db.execute(
+        select(Connection.id, Connection.name).where(
+            Connection.user_id == user, Connection.kind == "plaid"
         )
-    ):
-        name = conn.name
+    )
+    for id_, name in linked.all():
         try:
-            await banks.remove_connection(db, user, conn.id)
+            await banks.remove_connection(db, user, id_)
         except AppError:
             await db.rollback()
             kept.append(name)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, axisCents, day, daysBetween, dollars, isDay, money, parseCents, percent, plural, toInput } from "../format";
+import { ago, axisCents, day, daysBetween, dollars, isDay, money, parseCents, percent, plural, toInput, plainReason } from "../format";
 
 describe("money", () => {
   it("formats cents with a real minus sign", () => {
@@ -26,3 +26,14 @@ describe("dates", () => {
   it("describes age", () => { const n = Date.parse("2026-01-10T12:00:00Z"); expect(ago("2026-01-10T11:59:40Z", n)).toBe("just now"); expect(ago("2026-01-09T11:00:00Z", n)).toBe("yesterday"); expect(ago("2026-01-01T12:00:00Z", n)).toBe("9 days ago"); expect(ago(null)).toBe("never"); });
 });
 it("counts", () => { expect(plural(1, "bill")).toBe("1 bill"); expect(plural(0, "bill")).toBe("0 bills"); });
+
+describe("plainReason", () => {
+  it("says engine shorthand in plain words", () => {
+    expect(plainReason("Rules-based read (trend score +0.79, 12-1m momentum +40%, above 200-day avg, at 52-wk high, vol 18%); AI offline.")).toBe("Based on price only: up 40% over the past year, at its highest price in a year.");
+    expect(plainReason("Rules-based read (trend score -0.41, 12-1m momentum -12%, below 200-day avg, 31% below 52-wk high, vol 40%, trailing stop hit (>25% off high)); AI offline.")).toContain("down 12% over the past year, 31% below");
+    expect(plainReason("Rules-based read (mixed signals); AI offline.")).toContain("no strong signal");
+  });
+  it("leaves ordinary sentences alone", () => {
+    expect(plainReason("Steady earnings and low debt.")).toBe("Steady earnings and low debt.");
+  });
+});
